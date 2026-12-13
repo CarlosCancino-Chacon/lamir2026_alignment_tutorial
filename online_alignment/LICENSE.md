@@ -4,6 +4,7 @@
 | --- | --- | --- | --- |
 | `real_time_alignment.ipynb` | `alignment_2/online_alignment_audio.ipynb` and `alignment_2/online_alignment_symbolic.ipynb` of the Musical Informatics course (WS2026), combined | Adapted from MEC 2026 (audio: Jiyun Park; MIDI: Suhit Chiruthapudi); course adaptation: The CP Musical Informatics Team | Code from MEC 2026: Apache 2.0. Course additions: MIT |
 | `alignment_metrics.ipynb` | `alignment_2/alignment_metrics.ipynb` of the course | The CP Musical Informatics Team | MIT |
+| `helper.py` | Code moved out of `real_time_alignment.ipynb`, with players added for this tutorial | As for `real_time_alignment.ipynb` | Code from MEC 2026: Apache 2.0. Course additions: MIT |
 | `metrics_utils.py` | `alignment_2/metrics_utils.py` of the course | The CP Musical Informatics Team | MIT |
 | `metrics_helpers.py` | Functions from `alignment_1/alignment.py` and `alignment_1/helper.py` of the course | The CP Musical Informatics Team | MIT |
 | `img/online_eval_beats_vs_ms.png` | `alignment_2/img/` of the course | The CP Musical Informatics Team | MIT |
