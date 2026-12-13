@@ -1,0 +1,26 @@
+# Environment for the tutorial: notebooks and website.
+#   conda env create -f environment.yml
+#   conda activate lamir2026
+# pymatchmaker is compiled during installation, so a C compiler is needed
+# (macOS: xcode-select --install; Debian/Ubuntu: sudo apt install build-essential).
+name: lamir2026
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - pip
+  - fluidsynth   # used by Matchmaker to render the score as audio
+  - portaudio    # needed to build pyaudio
+  - pip:
+    # versions pinned to the ones of the Matchmaker benchmark; newer ones crash Matchmaker (segfault on macOS)
+    - numpy==1.26.4
+    - scipy==1.14.1
+    - librosa==0.10.2
+    - torch==2.4.1
+    - partitura==1.9.0
+    - pymatchmaker==0.5.2
+    - parangonar
+    - fastdtw
+    - jupyterlab
+    - ipywidgets
+    - -r docs/requirements.txt

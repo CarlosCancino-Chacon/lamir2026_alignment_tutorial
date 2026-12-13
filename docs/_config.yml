@@ -1,0 +1,38 @@
+# Book settings
+# Learn more at https://jupyterbook.org/customize/config.html
+
+title: A Gentle Introduction to Music Alignment
+author: Carlos Cancino-Chacón
+
+# The book contains no executable content (the interactive demos are static HTML pages)
+execute:
+  execute_notebooks: "off"
+
+# Define the name of the latex output file for PDF builds
+latex:
+  latex_documents:
+    targetname: book.tex
+
+# Information about where the book exists on the web
+repository:
+  url: https://github.com/CarlosCancino-Chacon/lamir2026_alignment_tutorial
+  path_to_book: docs
+  branch: main
+
+# Add GitHub buttons to your book
+html:
+  use_issues_button: true
+  use_repository_button: true
+
+parse:
+  myst_enable_extensions:
+    - colon_fence
+
+sphinx:
+  extra_extensions:
+    - sphinx_design
+  config:
+    # Copy the interactive demos (docs/extra/demos) to <site>/demos
+    suppress_warnings: ["myst.header"]
+    html_extra_path: ["extra"]
+    html_js_files: ["demo-embed.js"]

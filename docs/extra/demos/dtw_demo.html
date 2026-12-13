@@ -1,0 +1,1494 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<script>
+  (function(){
+    // Follow the theme of the book when embedded in it; otherwise use the stored/system preference.
+    let t = null;
+    try {
+      if (window.parent !== window) {
+        t = window.parent.document.documentElement.dataset.theme;
+        document.documentElement.classList.add('embedded');
+      }
+    } catch (e) {}
+    if (t !== 'light' && t !== 'dark') t = localStorage.getItem('theme');
+    if (t !== 'light' && t !== 'dark') {
+      t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+    document.documentElement.setAttribute('data-theme', t);
+  })();
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Offline Music Alignment with Dynamic Time Warping</title>
+<script>
+  MathJax = {
+    tex: { packages: {'[+]': ['html']}, inlineMath: [['$','$']] },
+    startup: { typeset: false }
+  };
+</script>
+<script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" defer></script>
+<style>
+  :root {
+    --bg: #14181e;
+    --surface: #222832;
+    --border: #48566b;
+    --text: #ced6dd;
+    --text-muted: #9ca4af;
+    --accent: #3fb1c5;
+    --accent-glow: rgba(63,177,197,0.3);
+    --note-a: #ff6b8a;
+    --note-b: #4ecdc4;
+    --path: #ffd93d;
+    --cell-low: #1a2332;
+    --cell-high: #4a1942;
+    --error: #ff4d6a;
+    --pred-diag:  #ffbe76;
+    --pred-vert:  #6ab04c;
+    --pred-horiz: #74b9ff;
+    --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+  }
+
+  html[data-theme="light"] {
+    --bg: #ffffff;
+    --surface: #f3f4f5;
+    --border: #d1d5da;
+    --text: #222832;
+    --text-muted: #48566b;
+    --accent: #0a7d91;
+    --accent-glow: rgba(10,125,145,0.2);
+    --note-a: #e0405f;
+    --note-b: #1a9e96;
+    --path: #b07d00;
+    --cell-low: #d2e4f8;
+    --cell-high: #f0cce8;
+    --error: #d63050;
+    --pred-diag:  #e0900a;
+    --pred-vert:  #4a8a2a;
+    --pred-horiz: #2978d4;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  header {
+    text-align: center;
+    padding: 28px 20px 12px;
+    position: relative;
+  }
+
+  header h1 {
+    font-size: 1.5rem;
+    font-weight: 600;
+    letter-spacing: -0.5px;
+    color: var(--accent);
+  }
+
+  header p {
+    color: var(--text-muted);
+    font-size: 0.8rem;
+    margin-top: 6px;
+  }
+
+  .layout {
+    display: grid;
+    grid-template-columns: 1fr;
+    grid-template-rows: auto auto auto auto auto;
+    gap: 16px;
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 20px;
+    align-items: start;
+  }
+
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    overflow: hidden;
+  }
+
+  .panel-title {
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: var(--text-muted);
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .panel-title .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    display: inline-block;
+    flex-shrink: 0;
+  }
+
+  .dot-a    { background: var(--note-a); }
+  .dot-b    { background: var(--note-b); }
+  .dot-path { background: var(--path); }
+
+  /* ── Panel grid rows ── */
+  .perf-panel     { grid-column: 1; grid-row: 1; }
+  .main-panel     { grid-column: 1; grid-row: 2; }
+  .equation-panel { grid-column: 1; grid-row: 3; display: none; }
+  .controls-panel { grid-column: 1; grid-row: 4; }
+  .settings-panel { grid-column: 1; grid-row: 5; }
+
+  /* ── Score + Cost Matrix side-by-side ── */
+  .main-flex {
+    display: flex;
+    gap: 0;
+    align-items: flex-start;
+  }
+
+  .main-score {
+    flex-shrink: 0;
+  }
+
+  .main-matrix {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .matrix-divider {
+    width: 1px;
+    background: var(--border);
+    align-self: stretch;
+    margin: 0 16px;
+    flex-shrink: 0;
+    min-height: 40px;
+  }
+
+  /* ── Performance panel header controls ── */
+  .perf-header-controls {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  /* ── T input ── */
+  .t-num-input {
+    width: 48px;
+    background: var(--border);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 5px 8px;
+    font-family: var(--font);
+    font-size: 0.75rem;
+    text-align: center;
+    outline: none;
+    transition: border-color 0.15s;
+    -moz-appearance: textfield;
+  }
+  .t-num-input::-webkit-inner-spin-button,
+  .t-num-input::-webkit-outer-spin-button { -webkit-appearance: none; }
+  .t-num-input:focus { border-color: var(--accent); }
+
+  .piano-roll {
+    position: relative;
+    cursor: pointer;
+    border-radius: 6px;
+    overflow: hidden;
+  }
+
+  .piano-roll canvas {
+    display: block;
+    width: 100%;
+    border-radius: 6px;
+  }
+
+  #matrixCanvas {
+    display: block;
+    border-radius: 6px;
+  }
+
+  .controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  button {
+    background: var(--border);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 18px;
+    font-family: var(--font);
+    font-size: 0.8rem;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  button:hover {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+
+  button:active {
+    transform: scale(0.97);
+  }
+
+  button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    padding: 8px 28px;
+  }
+
+  button.primary:hover {
+    box-shadow: 0 0 20px var(--accent-glow);
+  }
+
+  .speed-control {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+  }
+
+  .speed-control input[type="range"] {
+    width: 100px;
+    accent-color: var(--accent);
+  }
+
+  .design-control {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+  }
+
+  .design-control select {
+    background: var(--border);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-family: var(--font);
+    font-size: 0.75rem;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    outline: none;
+    appearance: none;
+    -webkit-appearance: none;
+    padding-right: 24px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%238b8fa3'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 8px center;
+  }
+
+  .design-control select:focus {
+    border-color: var(--accent);
+  }
+
+  .controls-divider {
+    width: 1px;
+    height: 24px;
+    background: var(--border);
+    flex-shrink: 0;
+  }
+
+  .weights-control {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+  }
+
+  .weight-field {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .weight-field label {
+    font-size: 0.65rem;
+    letter-spacing: 0.5px;
+    color: var(--text-muted);
+    white-space: nowrap;
+    font-family: var(--font);
+  }
+
+  .weight-field input[type="number"] {
+    width: 52px;
+    background: var(--border);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 5px 8px;
+    font-family: var(--font);
+    font-size: 0.75rem;
+    text-align: center;
+    outline: none;
+    transition: border-color 0.15s;
+    -moz-appearance: textfield;
+  }
+
+  .weight-field input[type="number"]::-webkit-inner-spin-button,
+  .weight-field input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; }
+
+  .weight-field input[type="number"]:focus {
+    border-color: var(--accent);
+  }
+
+  .weight-field input[type="number"].invalid {
+    border-color: var(--error) !important;
+    background: rgba(255, 77, 106, 0.12);
+  }
+
+  .weights-warning {
+    flex-basis: 100%;
+    text-align: center;
+    font-size: 0.7rem;
+    color: var(--error);
+    display: none;
+    margin-top: 2px;
+  }
+
+  .weights-warning.visible {
+    display: block;
+  }
+
+  .status {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    min-width: 200px;
+    text-align: center;
+  }
+
+  .legend {
+    display: flex;
+    gap: 16px;
+    justify-content: center;
+    margin-top: 8px;
+    font-size: 0.7rem;
+    color: var(--text-muted);
+    flex-wrap: wrap;
+  }
+
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .legend-swatch {
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    flex-shrink: 0;
+  }
+
+  .theme-toggle {
+    position: fixed;
+    top: 14px;
+    right: 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    border-radius: 20px;
+    padding: 5px 12px;
+    font-family: var(--font);
+    font-size: 0.7rem;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    letter-spacing: 0.5px;
+    z-index: 100;
+  }
+
+  .theme-toggle:hover {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+
+  .equation-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+
+  .equation-close {
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    font-size: 1rem;
+    cursor: pointer;
+    padding: 0 4px;
+    line-height: 1;
+    transition: color 0.15s;
+  }
+  .equation-close:hover { color: var(--text); background: none; }
+
+  .equation-content {
+    font-size: 1rem;
+    overflow-x: auto;
+    padding: 4px 0;
+  }
+
+  .equation-legend {
+    display: flex;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-top: 12px;
+    font-size: 0.7rem;
+    color: var(--text-muted);
+  }
+
+  .equation-legend-item {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .equation-legend-swatch {
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    flex-shrink: 0;
+  }
+
+  @media (max-width: 700px) {
+    header h1 { font-size: 1.2rem; }
+    .main-flex { flex-direction: column; }
+    .matrix-divider { width: auto; height: 1px; margin: 12px 0; align-self: stretch; }
+    .perf-header-controls { margin-left: 0; }
+  }
+
+  /* embedded in the book: the book provides the title, theme switch and navigation */
+  html.embedded header, html.embedded .theme-toggle { display: none !important; }
+  html.embedded body { min-height: 0 !important; }
+</style>
+</head>
+<body>
+
+<button class="theme-toggle" id="themeToggle"></button>
+
+<header>
+  <a href="../ch1_intro/intro_alignment.html" style="display:inline-block;margin-bottom:10px;font-size:0.75rem;color:var(--text-muted);text-decoration:none;letter-spacing:0.5px;">← Introduction to Alignment</a>
+  <h1>Offline Music Alignment with Dynamic Time Warping</h1>
+</header>
+
+<div class="layout">
+
+  <!-- Row 1: Performance -->
+  <div class="panel perf-panel">
+    <div class="panel-title">
+      <span class="dot dot-a"></span> Performance
+      <div class="perf-header-controls">
+        <div class="design-control">
+          <span>Pattern</span>
+          <select id="perfPreset">
+            <option value="mixed">Mixed</option>
+            <option value="perfect">Perfect</option>
+            <option value="deletions">Deletions</option>
+            <option value="insertions">Insertions</option>
+          </select>
+        </div>
+        <div class="design-control">
+          <span>T =</span>
+          <input type="number" id="tInput" class="t-num-input" value="10" min="1" max="15">
+        </div>
+      </div>
+    </div>
+    <div class="piano-roll" id="pianoRollA">
+      <canvas id="canvasA"></canvas>
+    </div>
+  </div>
+
+  <!-- Row 2: Score + Cost Matrix side by side -->
+  <div class="panel main-panel">
+    <div class="main-flex">
+      <div class="main-score">
+        <div class="panel-title"><span class="dot dot-b"></span> Score</div>
+        <div class="piano-roll" id="pianoRollB">
+          <canvas id="canvasB"></canvas>
+        </div>
+      </div>
+      <div class="matrix-divider"></div>
+      <div class="main-matrix">
+        <div class="panel-title"><span class="dot dot-path"></span> Cost Matrix &amp; Warping Path</div>
+        <canvas id="matrixCanvas"></canvas>
+        <div class="legend">
+          <div class="legend-item"><div class="legend-swatch" style="background:var(--cell-low)"></div> Low cost</div>
+          <div class="legend-item"><div class="legend-swatch" style="background:var(--cell-high)"></div> High cost</div>
+          <div class="legend-item"><div class="legend-swatch" style="background:var(--path)"></div> Optimal path</div>
+          <div class="legend-item"><div class="legend-swatch" style="background:#ff9f43"></div> Candidates</div>
+          <div class="legend-item"><div class="legend-swatch" style="background:var(--accent); opacity:0.5"></div> Current cell</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Row 3: Equation panel (hidden by default) -->
+  <div class="panel equation-panel" id="equationPanel">
+    <div class="equation-header">
+      <div class="panel-title" style="margin-bottom:0"><span class="dot dot-path"></span> Cell Computation</div>
+      <button class="equation-close" id="closeEquation" title="Close">✕</button>
+    </div>
+    <div class="equation-content" id="equationContent"></div>
+    <div class="equation-legend">
+      <div class="equation-legend-item">
+        <div class="equation-legend-swatch" style="background:var(--pred-diag)"></div>
+        <span>(i−1, j−1) diagonal</span>
+      </div>
+      <div class="equation-legend-item">
+        <div class="equation-legend-swatch" style="background:var(--pred-vert)"></div>
+        <span>(i−1, j) vertical</span>
+      </div>
+      <div class="equation-legend-item">
+        <div class="equation-legend-swatch" style="background:var(--pred-horiz)"></div>
+        <span>(i, j−1) horizontal</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Row 4: Playback controls -->
+  <div class="panel controls-panel">
+    <div class="controls">
+      <button id="btnReset">Reset</button>
+      <button id="btnStepBack">&#9664; Step</button>
+      <button id="btnPlay" class="primary">&#9654; Play</button>
+      <button id="btnStepFwd">Step &#9654;</button>
+      <button id="btnSkip">Skip to End</button>
+      <div class="speed-control">
+        <span>Speed</span>
+        <input type="range" id="speedSlider" min="1" max="50" value="15">
+        <span id="speedLabel">15×</span>
+      </div>
+      <div class="status" id="status">Click a piano roll to edit, then press Play</div>
+    </div>
+  </div>
+
+  <!-- Row 5: DTW settings -->
+  <div class="panel settings-panel">
+    <div class="controls">
+      <div class="design-control">
+        <span>Local cost</span>
+        <select id="costFnSelect">
+          <option value="absolute">Absolute interval</option>
+          <option value="binary">Binary</option>
+        </select>
+      </div>
+      <div class="controls-divider"></div>
+      <div class="weights-control">
+        <span>Weights</span>
+        <div class="weight-field">
+          <label>α<sub>i−1,j−1</sub></label>
+          <input type="number" id="wDiag" value="1" min="0" step="0.1">
+        </div>
+        <div class="weight-field">
+          <label>α<sub>i−1,j</sub></label>
+          <input type="number" id="wVert" value="1" min="0" step="0.1">
+        </div>
+        <div class="weight-field">
+          <label>α<sub>i,j−1</sub></label>
+          <input type="number" id="wHoriz" value="1" min="0" step="0.1">
+        </div>
+      </div>
+      <div class="weights-warning" id="weightsWarning">Weights must be valid numbers (integer or decimal).</div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+const NOTE_NAMES = ['C', 'D', 'E', 'F', 'G', 'A', 'B', 'C\''];
+const NUM_PITCHES = NOTE_NAMES.length;
+const CELL = 36;
+const PR_CELL = 32;
+
+// ── Performance presets ────────────────────────────────────────────────────
+const PERF_PRESETS = {
+  mixed:      [2, 3, 4, 4, 3, 2, 1, 0, 0, 1, 2, 3, 4, 3, 2],
+  perfect:    [2, 2, 3, 4, 4, 3, 2, 1, 0, 0, 2, 2, 3, 4, 4],
+  deletions:  [2, 3, 4, 3, 2, 1, 0, 2, 3, 4, 3, 2, 1, 0, 1],
+  insertions: [2, 2, 2, 3, 4, 4, 3, 3, 2, 1, 0, 0, 0, 1, 2],
+};
+
+let currentT  = 10;
+let seqA = PERF_PRESETS.mixed.slice(0, currentT);
+let seqB = [2, 2, 3, 4, 4, 3, 2, 1, 0, 0];
+
+let costMatrix = [];
+let dpMatrix = [];
+let fillOrder = [];
+let warpPath = [];
+let tracebackSteps = [];
+let animStep = -1;
+let playing = false;
+let animTimer = null;
+let phase = 'idle';
+let selectedCell = null;  // {i, j} clicked in matrix
+let lastEquationKey = null;
+
+const PRED_COLORS = [
+  { di: -1, dj: -1, css: '--pred-diag',  hex: '#ffbe76', rgba: 'rgba(255,190,118,' },
+  { di: -1, dj:  0, css: '--pred-vert',  hex: '#6ab04c', rgba: 'rgba(106,176,76,'  },
+  { di:  0, dj: -1, css: '--pred-horiz', hex: '#74b9ff', rgba: 'rgba(116,185,255,' },
+];
+
+function getColors() {
+  const light = document.documentElement.getAttribute('data-theme') === 'light';
+  return {
+    surface:       light ? '#f3f4f5'               : '#222832',
+    border:        light ? '#d1d5da'               : '#48566b',
+    muted:         light ? '#48566b'               : '#9ca4af',
+    accent:        light ? '#0a7d91'               : '#3fb1c5',
+    noteA:         light ? '#e0405f'               : '#ff6b8a',
+    noteADim:      light ? 'rgba(224,64,95,0.15)'  : 'rgba(255,107,138,0.15)',
+    noteB:         light ? '#1a9e96'               : '#4ecdc4',
+    noteBDim:      light ? 'rgba(26,158,150,0.15)' : 'rgba(78,205,196,0.15)',
+    path:          light ? '#b07d00'               : '#ffd93d',
+    pathFill:      light ? 'rgba(176,125,0,0.2)'   : 'rgba(255,217,61,0.35)',
+    cellLow:       light ? [210, 228, 248]          : [26, 35, 50],
+    cellHigh:      light ? [240, 175, 220]          : [74, 25, 66],
+    cellEmpty:     light ? 'rgba(0,0,0,0.03)'       : 'rgba(255,255,255,0.02)',
+    cellText:      light ? 'rgba(0,0,0,0.65)'       : 'rgba(255,255,255,0.6)',
+    compareStroke: light ? '#1a1d2e'               : '#ffffff',
+    rowStripe:     light ? 'rgba(0,0,0,0.03)'       : 'rgba(255,255,255,0.02)',
+  };
+}
+
+// ── Preset / T controls ────────────────────────────────────────────────────
+function applyPerfPreset() {
+  const preset = document.getElementById('perfPreset').value;
+  seqA = PERF_PRESETS[preset].slice(0, currentT);
+  resetAnim();
+}
+
+function setT() {
+  const raw = parseInt(document.getElementById('tInput').value);
+  currentT = Math.max(1, Math.min(15, isNaN(raw) ? 10 : raw));
+  document.getElementById('tInput').value = currentT;
+  const preset = document.getElementById('perfPreset').value;
+  seqA = PERF_PRESETS[preset].slice(0, currentT);
+  resetAnim();
+}
+
+function costFn(a, b) {
+  const mode = document.getElementById('costFnSelect').value;
+  if (mode === 'binary') return a === b ? 0 : 1;
+  return Math.abs(a - b);
+}
+
+function computeDTW() {
+  const n = seqA.length;
+  const m = seqB.length;
+  costMatrix = [];
+  dpMatrix = [];
+  fillOrder = [];
+
+  for (let i = 0; i < n; i++) {
+    costMatrix[i] = [];
+    dpMatrix[i] = [];
+    for (let j = 0; j < m; j++) {
+      costMatrix[i][j] = costFn(seqA[i], seqB[j]);
+      dpMatrix[i][j] = Infinity;
+    }
+  }
+
+  const wD = parseFloat(document.getElementById('wDiag').value)  || 1;
+  const wV = parseFloat(document.getElementById('wVert').value)  || 1;
+  const wH = parseFloat(document.getElementById('wHoriz').value) || 1;
+
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < m; j++) {
+      const c = costMatrix[i][j];
+      if (i === 0 && j === 0) {
+        dpMatrix[i][j] = c;
+      } else if (i === 0) {
+        dpMatrix[i][j] = c + wH * dpMatrix[i][j - 1];
+      } else if (j === 0) {
+        dpMatrix[i][j] = c + wV * dpMatrix[i - 1][j];
+      } else {
+        dpMatrix[i][j] = c + Math.min(
+          wD * dpMatrix[i - 1][j - 1],
+          wV * dpMatrix[i - 1][j],
+          wH * dpMatrix[i][j - 1]
+        );
+      }
+      fillOrder.push([i, j]);
+    }
+  }
+
+  warpPath = [];
+  tracebackSteps = [];
+  let i = n - 1, j = m - 1;
+  warpPath.push([i, j]);
+  while (i > 0 || j > 0) {
+    const candidates = [];
+    let chosen;
+    if (i === 0) {
+      candidates.push([i, j - 1]);
+      chosen = [i, j - 1];
+      j--;
+    } else if (j === 0) {
+      candidates.push([i - 1, j]);
+      chosen = [i - 1, j];
+      i--;
+    } else {
+      candidates.push([i - 1, j - 1], [i - 1, j], [i, j - 1]);
+      const diag = dpMatrix[i - 1][j - 1];
+      const up = dpMatrix[i - 1][j];
+      const left = dpMatrix[i][j - 1];
+      if (diag <= left && diag <= up) { chosen = [i - 1, j - 1]; i--; j--; }
+      else if (left <= up) { chosen = [i, j - 1]; j--; }
+      else { chosen = [i - 1, j]; i--; }
+    }
+    tracebackSteps.push({ from: warpPath[warpPath.length - 1], candidates, chosen });
+    warpPath.push([i, j]);
+  }
+}
+
+function drawPianoRoll(canvasId, seq, color, dimColor, highlightSteps, compareIdx) {
+  const C = getColors();
+  const canvas = document.getElementById(canvasId);
+  const n = seq.length;
+  const w = n * PR_CELL + 40;
+  const h = NUM_PITCHES * PR_CELL + 24;
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = w * dpr;
+  canvas.height = h * dpr;
+  canvas.style.width = w + 'px';
+  canvas.style.height = h + 'px';
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+
+  ctx.fillStyle = C.surface;
+  ctx.fillRect(0, 0, w, h);
+
+  const ox = 40, oy = 0;
+
+  for (let p = 0; p < NUM_PITCHES; p++) {
+    const y = oy + (NUM_PITCHES - 1 - p) * PR_CELL;
+    ctx.fillStyle = p % 2 === 0 ? C.rowStripe : 'transparent';
+    ctx.fillRect(ox, y, n * PR_CELL, PR_CELL);
+
+    ctx.fillStyle = C.muted;
+    ctx.font = '10px -apple-system, Helvetica, Arial, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(NOTE_NAMES[p], ox - 6, y + PR_CELL / 2);
+  }
+
+  for (let s = 0; s < n; s++) {
+    for (let p = 0; p < NUM_PITCHES; p++) {
+      const x = ox + s * PR_CELL;
+      const y = oy + (NUM_PITCHES - 1 - p) * PR_CELL;
+      ctx.strokeStyle = C.border;
+      ctx.lineWidth = 0.5;
+      ctx.strokeRect(x, y, PR_CELL, PR_CELL);
+    }
+  }
+
+  for (let s = 0; s < n; s++) {
+    const p = seq[s];
+    const x = ox + s * PR_CELL;
+    const y = oy + (NUM_PITCHES - 1 - p) * PR_CELL;
+    const isHighlighted = highlightSteps && highlightSteps.has(s);
+    const isCompare = compareIdx === s;
+    const r = 4;
+
+    ctx.fillStyle = (isHighlighted || isCompare) ? color : dimColor;
+    ctx.beginPath();
+    ctx.roundRect(x + 2, y + 2, PR_CELL - 4, PR_CELL - 4, r);
+    ctx.fill();
+
+    if (isHighlighted || isCompare) {
+      ctx.shadowColor = isCompare ? C.compareStroke : color;
+      ctx.shadowBlur = isCompare ? 14 : 10;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.roundRect(x + 2, y + 2, PR_CELL - 4, PR_CELL - 4, r);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+
+    if (isCompare) {
+      ctx.strokeStyle = C.compareStroke;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(x + 1, y + 1, PR_CELL - 2, PR_CELL - 2, r);
+      ctx.stroke();
+    }
+  }
+
+  ctx.fillStyle = C.muted;
+  ctx.font = '9px -apple-system, Helvetica, Arial, sans-serif';
+  ctx.textAlign = 'center';
+  for (let s = 0; s < n; s++) {
+    ctx.fillText(s, ox + s * PR_CELL + PR_CELL / 2, h - 6);
+  }
+}
+
+function drawMatrix() {
+  const C = getColors();
+  const canvas = document.getElementById('matrixCanvas');
+  const n = seqA.length;
+  const m = seqB.length;
+  const labelSpace = 32;
+  const w = m * CELL + labelSpace + 16;
+  const h = n * CELL + labelSpace + 16;
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = w * dpr;
+  canvas.height = h * dpr;
+  canvas.style.width = w + 'px';
+  canvas.style.height = h + 'px';
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+
+  ctx.fillStyle = C.surface;
+  ctx.fillRect(0, 0, w, h);
+
+  const ox = labelSpace;
+  const oy = 8;
+
+  const fillInfo = getFillInfo();
+  const filledSet = new Set();
+  const allFilled = phase === 'path' || phase === 'done';
+  if (allFilled) {
+    for (let k = 0; k < fillOrder.length; k++) {
+      filledSet.add(fillOrder[k][0] + ',' + fillOrder[k][1]);
+    }
+  } else {
+    for (let k = 0; k < fillInfo.filledCount; k++) {
+      filledSet.add(fillOrder[k][0] + ',' + fillOrder[k][1]);
+    }
+  }
+
+  const showPath = phase === 'path' || phase === 'done';
+  const pathInfo = getPathInfo();
+  const pathSet = new Set();
+  if (showPath) {
+    for (let k = 0; k < pathInfo.revealedCount; k++) {
+      pathSet.add(warpPath[k][0] + ',' + warpPath[k][1]);
+    }
+  }
+
+  const candidateSet = new Set();
+  let currentHighlight = null;
+
+  if (phase === 'fill' && fillInfo.subStep === 1 && fillInfo.currentCell) {
+    const [ci, cj] = fillInfo.currentCell;
+    if (ci > 0 && cj > 0) candidateSet.add((ci-1) + ',' + (cj-1));
+    if (ci > 0) candidateSet.add((ci-1) + ',' + cj);
+    if (cj > 0) candidateSet.add(ci + ',' + (cj-1));
+  }
+
+  if (phase === 'path' && pathInfo.subStep === 0 && pathInfo.traceIdx >= 0 && pathInfo.traceIdx < tracebackSteps.length) {
+    const step = tracebackSteps[pathInfo.traceIdx];
+    for (const c of step.candidates) {
+      candidateSet.add(c[0] + ',' + c[1]);
+    }
+    currentHighlight = step.from;
+  } else if (phase === 'path' && pathInfo.subStep === 1 && pathInfo.traceIdx >= 0 && pathInfo.traceIdx < tracebackSteps.length) {
+    currentHighlight = tracebackSteps[pathInfo.traceIdx].chosen;
+  } else if (phase === 'path' && pathInfo.traceIdx < 0) {
+    currentHighlight = warpPath[0];
+  }
+
+  let maxCost = 0;
+  for (let i = 0; i < n; i++)
+    for (let j = 0; j < m; j++)
+      if (costMatrix[i] && costMatrix[i][j] > maxCost) maxCost = costMatrix[i][j];
+  if (maxCost === 0) maxCost = 1;
+
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < m; j++) {
+      const x = ox + j * CELL;
+      const y = oy + (n - 1 - i) * CELL;
+      const key = i + ',' + j;
+      const filled = filledSet.has(key);
+      const onPath = pathSet.has(key);
+
+      if (filled) {
+        const t = costMatrix[i][j] / maxCost;
+        const r = Math.round(C.cellLow[0] + (C.cellHigh[0] - C.cellLow[0]) * t);
+        const g = Math.round(C.cellLow[1] + (C.cellHigh[1] - C.cellLow[1]) * t);
+        const b = Math.round(C.cellLow[2] + (C.cellHigh[2] - C.cellLow[2]) * t);
+        ctx.fillStyle = `rgb(${r},${g},${b})`;
+      } else {
+        ctx.fillStyle = C.cellEmpty;
+      }
+      ctx.fillRect(x + 1, y + 1, CELL - 2, CELL - 2);
+
+      if (onPath) {
+        ctx.fillStyle = C.pathFill;
+        ctx.fillRect(x + 1, y + 1, CELL - 2, CELL - 2);
+        ctx.strokeStyle = C.path;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x + 2, y + 2, CELL - 4, CELL - 4);
+      }
+
+      const isCandidate = candidateSet.has(key);
+      if (isCandidate) {
+        ctx.strokeStyle = '#ff9f43';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x + 2, y + 2, CELL - 4, CELL - 4);
+        ctx.shadowColor = '#ff9f43';
+        ctx.shadowBlur = 6;
+        ctx.strokeRect(x + 2, y + 2, CELL - 4, CELL - 4);
+        ctx.shadowBlur = 0;
+      }
+
+      const isFillCurrent = fillInfo.currentCell &&
+        fillInfo.currentCell[0] === i && fillInfo.currentCell[1] === j && phase === 'fill';
+      const isPathCurrent = currentHighlight &&
+        currentHighlight[0] === i && currentHighlight[1] === j;
+      if (isFillCurrent || isPathCurrent) {
+        ctx.strokeStyle = C.accent;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x + 2, y + 2, CELL - 4, CELL - 4);
+        ctx.shadowColor = C.accent;
+        ctx.shadowBlur = 8;
+        ctx.strokeRect(x + 2, y + 2, CELL - 4, CELL - 4);
+        ctx.shadowBlur = 0;
+      }
+
+      if (filled && CELL >= 30) {
+        ctx.fillStyle = onPath ? C.path : C.cellText;
+        ctx.font = `${CELL < 36 ? 8 : 9}px -apple-system, Helvetica, Arial, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(dpMatrix[i][j].toFixed(0), x + CELL / 2, y + CELL / 2);
+      }
+    }
+  }
+
+  if (pathSet.size > 1) {
+    const pts = [];
+    for (let k = 0; k < pathInfo.revealedCount; k++) {
+      pts.push(warpPath[k]);
+    }
+    if (pts.length > 1) {
+      ctx.beginPath();
+      ctx.strokeStyle = C.path;
+      ctx.lineWidth = 2.5;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.moveTo(ox + pts[0][1] * CELL + CELL / 2, oy + (n - 1 - pts[0][0]) * CELL + CELL / 2);
+      for (let k = 1; k < pts.length; k++) {
+        ctx.lineTo(ox + pts[k][1] * CELL + CELL / 2, oy + (n - 1 - pts[k][0]) * CELL + CELL / 2);
+      }
+      ctx.stroke();
+    }
+  }
+
+  ctx.fillStyle = C.muted;
+  ctx.font = '9px -apple-system, Helvetica, Arial, sans-serif';
+  ctx.textAlign = 'center';
+  for (let j = 0; j < m; j++) {
+    ctx.fillText(j, ox + j * CELL + CELL / 2, oy + n * CELL + 14);
+  }
+  ctx.textAlign = 'right';
+  for (let i = 0; i < n; i++) {
+    ctx.fillText(i, ox - 6, oy + (n - 1 - i) * CELL + CELL / 2 + 3);
+  }
+
+  ctx.font = '9px -apple-system, Helvetica, Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = C.noteB;
+  ctx.fillText('Score →', ox + (m * CELL) / 2, oy + n * CELL + 26);
+  ctx.save();
+  ctx.translate(10, oy + (n * CELL) / 2);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillStyle = C.noteA;
+  ctx.fillText('Performance →', 0, 0);
+  ctx.restore();
+
+  // Selection overlay
+  if (selectedCell) {
+    const {i: si, j: sj} = selectedCell;
+    if (dpMatrix[si] && dpMatrix[si][sj] !== Infinity) {
+      const light = document.documentElement.getAttribute('data-theme') === 'light';
+      const predHex = light
+        ? ['#e0900a', '#4a8a2a', '#2978d4']
+        : ['#ffbe76', '#6ab04c', '#74b9ff'];
+
+      PRED_COLORS.forEach(({di, dj}, k) => {
+        const pi = si + di, pj = sj + dj;
+        if (pi < 0 || pj < 0) return;
+        const px = ox + pj * CELL;
+        const py = oy + (n - 1 - pi) * CELL;
+        ctx.globalAlpha = 0.28;
+        ctx.fillStyle = predHex[k];
+        ctx.fillRect(px + 1, py + 1, CELL - 2, CELL - 2);
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = predHex[k];
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(px + 2, py + 2, CELL - 4, CELL - 4);
+      });
+
+      // Selected cell: bright outline
+      const sx = ox + sj * CELL;
+      const sy = oy + (n - 1 - si) * CELL;
+      ctx.strokeStyle = C.text || '#e2e4ea';
+      ctx.lineWidth = 3;
+      ctx.shadowColor = C.text || '#e2e4ea';
+      ctx.shadowBlur = 6;
+      ctx.strokeRect(sx + 1, sy + 1, CELL - 2, CELL - 2);
+      ctx.shadowBlur = 0;
+    }
+  }
+}
+
+function getFillInfo() {
+  if (phase !== 'fill' || animStep < 0) {
+    return { fillIndex: -1, subStep: -1, filledCount: 0, currentCell: null };
+  }
+  const fillIndex = Math.floor(animStep / 2);
+  const subStep = animStep % 2;
+  const filledCount = subStep === 0 ? fillIndex : fillIndex + 1;
+  const currentCell = fillOrder[fillIndex] || null;
+  return { fillIndex, subStep, filledCount, currentCell };
+}
+
+function getPathInfo() {
+  if (phase === 'done') {
+    return { revealedCount: warpPath.length, traceIdx: tracebackSteps.length, subStep: -1 };
+  }
+  if (phase !== 'path') {
+    return { revealedCount: 0, traceIdx: -1, subStep: -1 };
+  }
+  const pathAnimStep = animStep - fillOrder.length * 2;
+  if (pathAnimStep === 0) {
+    return { revealedCount: 1, traceIdx: -1, subStep: -1 };
+  }
+  const traceAnim = pathAnimStep - 1;
+  const traceIdx = Math.floor(traceAnim / 2);
+  const subStep = traceAnim % 2;
+  const revealedCount = 1 + traceIdx + (subStep === 1 ? 1 : 0);
+  return { revealedCount, traceIdx, subStep };
+}
+
+function getHighlightedSteps() {
+  if (phase !== 'path' && phase !== 'done') return { a: null, b: null };
+  const pathInfo = getPathInfo();
+  const aSet = new Set();
+  const bSet = new Set();
+  for (let k = 0; k < pathInfo.revealedCount && k < warpPath.length; k++) {
+    aSet.add(warpPath[k][0]);
+    bSet.add(warpPath[k][1]);
+  }
+  return { a: aSet, b: bSet };
+}
+
+function getCompareIndices() {
+  const info = getFillInfo();
+  if (phase !== 'fill' || !info.currentCell) return { a: -1, b: -1 };
+  return { a: info.currentCell[0], b: info.currentCell[1] };
+}
+
+function render() {
+  const C = getColors();
+  const hl = getHighlightedSteps();
+  const cmp = getCompareIndices();
+  // When a cell is selected, highlight its i/j positions in the piano rolls
+  const cmpA = selectedCell !== null ? selectedCell.i : (cmp.a >= 0 ? cmp.a : undefined);
+  const cmpB = selectedCell !== null ? selectedCell.j : (cmp.b >= 0 ? cmp.b : undefined);
+  drawPianoRoll('canvasA', seqA, C.noteA, C.noteADim, hl.a, cmpA);
+  drawPianoRoll('canvasB', seqB, C.noteB, C.noteBDim, hl.b, cmpB);
+  drawMatrix();
+  updateStatus();
+  updateEquationPanel();
+}
+
+function updateStatus() {
+  const el = document.getElementById('status');
+  if (phase === 'idle') {
+    el.textContent = 'Click a piano roll to edit, then press Play';
+  } else if (phase === 'fill') {
+    const info = getFillInfo();
+    const cellNum = info.fillIndex + 1;
+    if (info.subStep === 0) {
+      const [ci, cj] = info.currentCell;
+      el.textContent = `Cell ${cellNum}/${fillOrder.length} — comparing Perf[${ci}] with Score[${cj}]`;
+    } else {
+      el.textContent = `Cell ${cellNum}/${fillOrder.length} — picking min of candidates`;
+    }
+  } else if (phase === 'path') {
+    const pathInfo = getPathInfo();
+    if (pathInfo.traceIdx < 0) {
+      el.textContent = `Traceback — starting at (${warpPath[0]})`;
+    } else if (pathInfo.subStep === 0) {
+      const step = tracebackSteps[pathInfo.traceIdx];
+      el.textContent = `Traceback ${pathInfo.traceIdx+1}/${tracebackSteps.length} — checking candidates from (${step.from})`;
+    } else {
+      const step = tracebackSteps[pathInfo.traceIdx];
+      el.textContent = `Traceback ${pathInfo.traceIdx+1}/${tracebackSteps.length} — move to (${step.chosen})`;
+    }
+  } else if (phase === 'done') {
+    const totalCost = dpMatrix[seqA.length - 1][seqB.length - 1];
+    el.textContent = `Done — total alignment cost: ${totalCost}`;
+  }
+}
+
+function totalSteps() {
+  return fillOrder.length * 2 + 1 + tracebackSteps.length * 2;
+}
+
+function stepForward() {
+  if (!validateWeights()) return;
+  if (animStep >= totalSteps() - 1) {
+    phase = 'done';
+    render();
+    return;
+  }
+  animStep++;
+  if (animStep < fillOrder.length * 2) {
+    phase = 'fill';
+  } else {
+    phase = 'path';
+  }
+  render();
+}
+
+function stepBack() {
+  if (animStep < 0) return;
+  animStep--;
+  if (animStep < 0) {
+    phase = 'idle';
+  } else if (animStep < fillOrder.length * 2) {
+    phase = 'fill';
+  } else {
+    phase = 'path';
+  }
+  render();
+}
+
+function getSpeed() {
+  return parseInt(document.getElementById('speedSlider').value);
+}
+
+function playAnim() {
+  if (!validateWeights()) return;
+  if (phase === 'done') {
+    resetAnim();
+  }
+  playing = true;
+  document.getElementById('btnPlay').innerHTML = '&#9646;&#9646; Pause';
+  computeDTW();
+
+  function tick() {
+    if (!playing) return;
+    const speed = getSpeed();
+    for (let i = 0; i < speed; i++) {
+      if (animStep >= totalSteps() - 1) {
+        phase = 'done';
+        playing = false;
+        document.getElementById('btnPlay').innerHTML = '&#9654; Play';
+        render();
+        return;
+      }
+      animStep++;
+      if (animStep < fillOrder.length * 2) {
+        phase = 'fill';
+      } else {
+        phase = 'path';
+      }
+    }
+    render();
+    animTimer = requestAnimationFrame(tick);
+  }
+  animTimer = requestAnimationFrame(tick);
+}
+
+function pauseAnim() {
+  playing = false;
+  if (animTimer) cancelAnimationFrame(animTimer);
+  document.getElementById('btnPlay').innerHTML = '&#9654; Play';
+}
+
+function resetAnim() {
+  pauseAnim();
+  animStep = -1;
+  phase = 'idle';
+  selectedCell = null;
+  lastEquationKey = null;
+  computeDTW();
+  render();
+}
+
+function skipToEnd() {
+  if (!validateWeights()) return;
+  pauseAnim();
+  computeDTW();
+  animStep = totalSteps() - 1;
+  phase = 'done';
+  render();
+}
+
+function handlePianoClick(canvasId, seq, e) {
+  if (playing) return;
+  const canvas = document.getElementById(canvasId);
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.clientWidth / (seq.length * PR_CELL + 40);
+  const x = (e.clientX - rect.left) / scaleX;
+  const y = (e.clientY - rect.top) / scaleX;
+
+  const ox = 40, oy = 0;
+  const step = Math.floor((x - ox) / PR_CELL);
+  const pitchRow = Math.floor((y - oy) / PR_CELL);
+  const pitch = NUM_PITCHES - 1 - pitchRow;
+
+  if (step >= 0 && step < seq.length && pitch >= 0 && pitch < NUM_PITCHES) {
+    seq[step] = pitch;
+    resetAnim();
+  }
+}
+
+document.getElementById('canvasA').addEventListener('click', e => handlePianoClick('canvasA', seqA, e));
+document.getElementById('canvasB').addEventListener('click', e => handlePianoClick('canvasB', seqB, e));
+
+document.getElementById('btnPlay').addEventListener('click', () => {
+  if (playing) pauseAnim(); else playAnim();
+});
+document.getElementById('btnStepFwd').addEventListener('click', () => {
+  if (phase === 'idle') computeDTW();
+  stepForward();
+});
+document.getElementById('btnStepBack').addEventListener('click', stepBack);
+document.getElementById('btnReset').addEventListener('click', resetAnim);
+document.getElementById('btnSkip').addEventListener('click', skipToEnd);
+
+document.getElementById('speedSlider').addEventListener('input', e => {
+  document.getElementById('speedLabel').textContent = e.target.value + '×';
+});
+
+document.getElementById('costFnSelect').addEventListener('change', () => {
+  resetAnim();
+});
+
+document.getElementById('perfPreset').addEventListener('change', applyPerfPreset);
+document.getElementById('tInput').addEventListener('change', setT);
+document.getElementById('tInput').addEventListener('input', () => {
+  const T = parseInt(document.getElementById('tInput').value);
+  if (!isNaN(T) && T >= 1 && T <= 15) setT();
+});
+
+function validateWeights() {
+  const ids = ['wDiag', 'wVert', 'wHoriz'];
+  let valid = true;
+  ids.forEach(id => {
+    const el = document.getElementById(id);
+    const val = parseFloat(el.value);
+    if (el.value.trim() === '' || isNaN(val)) {
+      el.classList.add('invalid');
+      valid = false;
+    } else {
+      el.classList.remove('invalid');
+    }
+  });
+  const warning = document.getElementById('weightsWarning');
+  warning.classList.toggle('visible', !valid);
+  return valid;
+}
+
+['wDiag', 'wVert', 'wHoriz'].forEach(id => {
+  document.getElementById(id).addEventListener('input', () => {
+    if (validateWeights()) resetAnim();
+  });
+});
+
+// ── Matrix cell click → show equation ─────────────────────────────────────
+document.getElementById('matrixCanvas').addEventListener('click', e => {
+  const canvas = document.getElementById('matrixCanvas');
+  const rect = canvas.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  const y = e.clientY - rect.top;
+  const labelSpace = 32, oy = 8;
+  const n = seqA.length, m = seqB.length;
+  const j = Math.floor((x - labelSpace) / CELL);
+  const i = n - 1 - Math.floor((y - oy) / CELL);
+  if (i >= 0 && i < n && j >= 0 && j < m) {
+    if (dpMatrix[i] && dpMatrix[i][j] !== Infinity) {
+      if (selectedCell && selectedCell.i === i && selectedCell.j === j) {
+        selectedCell = null;
+      } else {
+        selectedCell = { i, j };
+      }
+      render();
+    }
+  }
+});
+
+document.getElementById('closeEquation').addEventListener('click', () => {
+  selectedCell = null;
+  render();
+});
+
+// ── Build LaTeX string for selected cell ──────────────────────────────────
+function fmtNum(v) {
+  const r = Math.round(v * 1000) / 1000;
+  return Number.isInteger(r) ? String(r) : String(r);
+}
+
+function buildEquationLatex(i, j) {
+  const light = document.documentElement.getAttribute('data-theme') === 'light';
+  // Use rgb() to avoid TeX treating '#' as a macro parameter character
+  const cDiag  = light ? 'rgb(224,144,10)'  : 'rgb(255,190,118)';
+  const cVert  = light ? 'rgb(74,138,42)'   : 'rgb(106,176,76)';
+  const cHoriz = light ? 'rgb(41,120,212)'  : 'rgb(116,185,255)';
+
+  const noteI = `\\mathrm{${NOTE_NAMES[seqA[i]]}}`;
+  const noteJ = `\\mathrm{${NOTE_NAMES[seqB[j]]}}`;
+  const distVal = fmtNum(costMatrix[i][j]);
+
+  const wD = parseFloat(document.getElementById('wDiag').value)  || 1;
+  const wV = parseFloat(document.getElementById('wVert').value)  || 1;
+  const wH = parseFloat(document.getElementById('wHoriz').value) || 1;
+
+  const wDLabel = `\\alpha_{i{-}1,j{-}1} \\cdot `;
+  const wVLabel = `\\alpha_{i{-}1,j} \\cdot `;
+  const wHLabel = `\\alpha_{i,j{-}1} \\cdot `;
+
+  // Corner case
+  if (i === 0 && j === 0) {
+    return `\\[\\begin{aligned}
+      D[0,\\,0] &= \\mathrm{dist}(${noteI},\\,${noteJ}) \\\\[4pt]
+               &= ${distVal}
+    \\end{aligned}\\]`;
+  }
+
+  // First row (only horizontal predecessor)
+  if (i === 0) {
+    return `\\[\\begin{aligned}
+      D[0,\\,${j}] &= \\mathrm{dist}(${noteI},\\,${noteJ}) + \\style{color: ${cHoriz}}{${wHLabel}D[0,\\,${j-1}]} \\\\[4pt]
+                  &= ${distVal} + \\style{color: ${cHoriz}}{${fmtNum(wH * dpMatrix[0][j-1])}}
+    \\end{aligned}\\]`;
+  }
+
+  // First column (only vertical predecessor)
+  if (j === 0) {
+    return `\\[\\begin{aligned}
+      D[${i},\\,0] &= \\mathrm{dist}(${noteI},\\,${noteJ}) + \\style{color: ${cVert}}{${wVLabel}D[${i-1},\\,0]} \\\\[4pt]
+                  &= ${distVal} + \\style{color: ${cVert}}{${fmtNum(wV * dpMatrix[i-1][0])}}
+    \\end{aligned}\\]`;
+  }
+
+  // General case
+  const vd = dpMatrix[i-1][j-1], vv = dpMatrix[i-1][j], vh = dpMatrix[i][j-1];
+  const wd = wD * vd, wv = wV * vv, wh = wH * vh;
+  const minVal = Math.min(wd, wv, wh);
+
+  function hilite(w, v) {
+    const weighted = w * v;
+    const expr = `${fmtNum(w)} \\cdot ${fmtNum(v)}`;
+    return weighted === minVal ? `\\underline{\\boldsymbol{${expr}}}` : expr;
+  }
+
+  return `\\[\\begin{aligned}
+    D[${i},\\,${j}] &= \\mathrm{dist}(${noteI},\\,${noteJ})
+      + \\min\\!\\begin{bmatrix}
+          \\style{color: ${cDiag}}{${wDLabel}D[${i-1},\\,${j-1}]} \\\\
+          \\style{color: ${cVert}}{${wVLabel}D[${i-1},\\,${j}]} \\\\
+          \\style{color: ${cHoriz}}{${wHLabel}D[${i},\\,${j-1}]}
+        \\end{bmatrix} \\\\[10pt]
+    &= ${distVal}
+      + \\min\\!\\begin{bmatrix}
+          \\style{color: ${cDiag}}{${hilite(wD, vd)}} \\\\
+          \\style{color: ${cVert}}{${hilite(wV, vv)}} \\\\
+          \\style{color: ${cHoriz}}{${hilite(wH, vh)}}
+        \\end{bmatrix}
+  \\end{aligned}\\]`;
+}
+
+// ── Render the equation panel ─────────────────────────────────────────────
+function updateEquationPanel() {
+  const panel = document.getElementById('equationPanel');
+  if (!selectedCell || !dpMatrix.length ||
+      dpMatrix[selectedCell.i][selectedCell.j] === Infinity) {
+    panel.style.display = 'none';
+    lastEquationKey = null;
+    return;
+  }
+  panel.style.display = 'block';
+
+  const {i, j} = selectedCell;
+  const key = [i, j, dpMatrix[i][j],
+    document.getElementById('wDiag').value,
+    document.getElementById('wVert').value,
+    document.getElementById('wHoriz').value,
+    document.getElementById('costFnSelect').value,
+    document.documentElement.getAttribute('data-theme'),
+  ].join(',');
+  if (key === lastEquationKey) return;
+  lastEquationKey = key;
+
+  const content = document.getElementById('equationContent');
+  content.innerHTML = buildEquationLatex(i, j);
+  if (window.MathJax && window.MathJax.typesetPromise) {
+    MathJax.typesetPromise([content]).catch(console.error);
+  }
+}
+
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space') { e.preventDefault(); if (playing) pauseAnim(); else playAnim(); }
+  if (e.code === 'ArrowRight') { e.preventDefault(); if (phase === 'idle') computeDTW(); stepForward(); }
+  if (e.code === 'ArrowLeft') { e.preventDefault(); stepBack(); }
+  if (e.code === 'KeyR') { resetAnim(); }
+});
+
+function updateThemeToggle() {
+  const light = document.documentElement.getAttribute('data-theme') === 'light';
+  document.getElementById('themeToggle').textContent = light ? '☾ Dark' : '☀ Light';
+}
+
+document.getElementById('themeToggle').addEventListener('click', () => {
+  const light = document.documentElement.getAttribute('data-theme') === 'light';
+  const next = light ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', next);
+  localStorage.setItem('theme', next);
+  updateThemeToggle();
+  render();
+});
+
+updateThemeToggle();
+computeDTW();
+render();
+</script>
+
+<script>
+  // Embedded in the book: follow its light/dark switch and report our height so the iframe fits.
+  if (window.parent !== window) {
+    try {
+      new MutationObserver(() => {
+        const t = window.parent.document.documentElement.dataset.theme;
+        if ((t === 'light' || t === 'dark') && t !== document.documentElement.getAttribute('data-theme')) {
+          document.getElementById('themeToggle').click();
+        }
+      }).observe(window.parent.document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    } catch (e) {}
+    const sendHeight = () => window.parent.postMessage(
+      { type: 'demo-height', height: document.documentElement.scrollHeight }, '*');
+    new ResizeObserver(sendHeight).observe(document.body);
+    window.addEventListener('load', sendHeight);
+  }
+</script>
+</body>
+</html>

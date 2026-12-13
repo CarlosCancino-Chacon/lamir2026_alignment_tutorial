@@ -1,0 +1,24 @@
+# Table of contents
+# Learn more at https://jupyterbook.org/customize/toc.html
+
+format: jb-book
+root: intro
+parts:
+  - caption: 'Introduction'
+    chapters:
+    - file: ch1_intro/tutorial_structure
+    - file: ch1_intro/intro_alignment
+
+  - caption: 'Interactive demos'
+    chapters:
+    - file: ch2_demos/sync_demo
+    - file: ch2_demos/dtw_demo
+    - file: ch2_demos/hmm_demo
+
+  - caption: 'Hands on'
+    chapters:
+    - file: ch3_hands_on/notebooks
+
+  - caption: 'Resources'
+    chapters:
+    - file: ch4_resources/acknowledgments
