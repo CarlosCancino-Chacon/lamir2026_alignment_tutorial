@@ -5,11 +5,13 @@ Utilities for the `alignment_metrics` notebook: computing, plotting and evaluati
 alignments at the note level (F-score) and at the time level (beat error).
 
 From `alignment_2/metrics_utils.py` of the Musical Informatics course (WS2026),
-Copyright (c) 2025 The CP Musical Informatics Team, MIT License (see LICENSE.md).
+Copyright (c) 2025 Carlos Cancino-Chacón, MIT License (see LICENSE.md).
 """
 
 import contextlib
+import html
 import io
+import json
 import os
 import tempfile
 from collections import Counter
@@ -20,11 +22,13 @@ import matplotlib.patches as mpatches
 import numpy as np
 import pandas as pd
 import partitura as pt
-from IPython.display import display
+from IPython.display import HTML, display
 from matchmaker import Matchmaker
 from matchmaker.utils.eval import (
+    ONSET_WINDOW_DURATION,
     TOLERANCES_IN_BEATS,
     evaluate_alignment,
+    onset_wise_windows,
     resolve_gt,
     spectral_arc_length,
     transfer_positions,
@@ -66,6 +70,9 @@ ONLINE_COLORS = {
     "OLTW (Dixon)": "tab:green",
     "Outer-product HMM": "tab:purple",
 }
+
+# Tracking threshold of the benchmark for MIDI (musical beats); 1.0 for audio
+TRACKING_THRESHOLD = 0.1
 
 _ERROR_DIR = None
 
@@ -1317,3 +1324,266 @@ def plot_online_results(online_df: pd.DataFrame, performance_names: List[str]) -
     axes[0, 0].legend(fontsize=8)
     fig.tight_layout()
     return fig
+
+
+########################################################################
+# Tracking: did the follower get lost?
+# Follows verify_tracking.py of matchmaker_benchmark (Apache 2.0)
+########################################################################
+def tracking_errors(
+    path: np.ndarray, gt_perf_sec: np.ndarray, gt_score_beat: np.ndarray
+) -> np.ndarray:
+    """
+    Absolute beat error of the last position reported before each onset.
+
+    Parameters
+    ----------
+    path : np.ndarray
+        Alignment path, (2, T): time (s) and position (beats).
+    gt_perf_sec : np.ndarray
+        Ground truth onset times (s).
+    gt_score_beat : np.ndarray
+        Ground truth positions (beats).
+
+    Returns
+    -------
+    errors : np.ndarray
+        Errors (beats); infinite if nothing was reported yet.
+    """
+    times, positions = path[:, np.argsort(path[0], kind="stable")]
+    idx = np.searchsorted(times, gt_perf_sec, side="right") - 1
+    return np.where(idx >= 0, np.abs(positions[idx] - gt_score_beat), np.inf)
+
+
+def check_tracking(
+    path: np.ndarray,
+    gt_perf_sec: np.ndarray,
+    gt_score_beat: np.ndarray,
+    window_duration: float = ONSET_WINDOW_DURATION,
+    threshold: float = TRACKING_THRESHOLD,
+) -> Tuple[bool, float]:
+    """
+    Tracked if the median error stays below the threshold in every window.
+
+    Parameters
+    ----------
+    path : np.ndarray
+        Alignment path, (2, T): time (s) and position (beats).
+    gt_perf_sec : np.ndarray
+        Ground truth onset times (s).
+    gt_score_beat : np.ndarray
+        Ground truth positions (beats).
+    window_duration : float
+        Window length (s).
+    threshold : float
+        Maximum median error (musical beats; the same as beats in 2/4).
+
+    Returns
+    -------
+    tracked : bool
+        Verdict.
+    worst : float
+        Largest window median (beats).
+    """
+    order = np.argsort(gt_perf_sec, kind="stable")
+    errors = tracking_errors(path, gt_perf_sec, gt_score_beat)[order]
+    medians = [
+        np.median(errors[w["onset_index_start"] : w["onset_index_stop"]])
+        for w in onset_wise_windows(gt_perf_sec, window_duration)
+    ]
+    worst = float(max(medians))
+    return worst <= threshold, worst
+
+
+TRACKING_PLAYER = """
+<div style="font-family: sans-serif; background: white; color: black; width: 900px; font-size: 13px">
+  <div style="display: flex; gap: 14px; align-items: center; flex-wrap: wrap">
+    <label>Follower <select id="follower"></select></label>
+    <label>Performance <select id="condition"></select></label>
+    <label>Window <input id="duration" type="range" min="2" max="40" step="1"> <span id="durationText"></span></label>
+    <label>Threshold <input id="threshold" type="range" min="0.02" max="1" step="0.02"> <span id="thresholdText"></span></label>
+  </div>
+  <div id="status" style="font-size: 15px; margin: 6px 0"></div>
+  <canvas id="c" width="900" height="560"></canvas>
+  <div style="display: flex; gap: 8px; align-items: center">
+    <button id="play" style="width: 80px">&#9654; Play</button>
+    <button id="prev" title="previous window">&#9664;</button>
+    <button id="next" title="next window">&#9654;</button>
+    <input id="slider" type="range" min="0" value="0" style="flex: 1">
+  </div>
+</div>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const ctx = $("c").getContext("2d");
+  const data = __DATA__, onsets = data.onsets, beats = data.beats;
+  const left = 60, right = 885, tMax = data.tMax, bMax = Math.max(...beats) + 2;
+  let run, errors, windows, k = 0, timer = null;
+
+  const x = (t) => left + (right - left) * t / tMax;
+  const median = (v) => {
+    const s = [...v].sort((a, b) => a - b), m = s.length >> 1;
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+  };
+
+  // One window starting at each onset, until a window reaches the last onset
+  function makeWindows(duration) {
+    const out = [];
+    for (let i = 0; i < onsets.length; i++) {
+      if (i > 0 && onsets[i] === onsets[i - 1]) continue;
+      let j = i;
+      while (j < onsets.length && onsets[j] <= onsets[i] + duration) j++;
+      out.push({ t0: onsets[i], t1: Math.min(onsets[i] + duration, onsets[onsets.length - 1]),
+                 i: i, j: j, median: median(errors.slice(i, j)) });
+      if (j === onsets.length) break;
+    }
+    return out;
+  }
+
+  function panel(top, height, title, max) {
+    const y = (v) => top + height * (1 - Math.min(v, max) / max);
+    ctx.strokeStyle = "#999"; ctx.lineWidth = 1; ctx.strokeRect(left, top, right - left, height);
+    ctx.fillStyle = "black"; ctx.font = "12px sans-serif"; ctx.textAlign = "left";
+    ctx.fillText(title, left, top - 6);
+    ctx.textAlign = "right";
+    [0, max / 2, max].forEach((v) => ctx.fillText(+v.toFixed(2), left - 6, y(v) + 4));
+    return y;
+  }
+
+  function line(y, value, color) {
+    ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.setLineDash([6, 4]);
+    ctx.beginPath(); ctx.moveTo(left, y(value)); ctx.lineTo(right, y(value)); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  function dot(px, py, color, r) {
+    ctx.fillStyle = color; ctx.beginPath(); ctx.arc(px, py, r, 0, 7); ctx.fill();
+  }
+
+  function draw() {
+    const threshold = +$("threshold").value, w = windows[k], eMax = 4 * threshold;
+    ctx.clearRect(0, 0, 900, 560);
+    const y1 = panel(24, 220, "1. Score position (beats): ground truth (black) and follower", bMax);
+    const y2 = panel(280, 130, "2. Beat error at each onset in the window (values above the axis are clipped)", eMax);
+    const y3 = panel(446, 90, "3. Median of each window, over the window start time", eMax);
+    ctx.fillStyle = "rgba(255, 170, 0, 0.18)";
+    ctx.fillRect(x(w.t0), 24, x(w.t1) - x(w.t0), 220);
+    ctx.fillRect(x(w.t0), 280, x(w.t1) - x(w.t0), 130);
+
+    ctx.strokeStyle = "#1f77b4"; ctx.lineWidth = 2; ctx.beginPath();
+    let last = null;
+    run.path[0].forEach((t, i) => {
+      const py = y1(run.path[1][i]);
+      if (last === null) ctx.moveTo(x(t), py); else { ctx.lineTo(x(t), last); ctx.lineTo(x(t), py); }
+      last = py;
+    });
+    ctx.stroke();
+    onsets.forEach((t, i) => dot(x(t), y1(beats[i]), "black", 1.6));
+
+    onsets.forEach((t, i) => {
+      const inside = i >= w.i && i < w.j;
+      dot(x(t), y2(errors[i]), !inside ? "#ccc" : errors[i] > threshold ? "#d62728" : "#2ca02c", inside ? 2.5 : 1.8);
+    });
+    line(y2, threshold, "#d62728");
+    ctx.strokeStyle = "black"; ctx.lineWidth = 3; ctx.beginPath();
+    ctx.moveTo(x(w.t0), y2(w.median)); ctx.lineTo(x(w.t1), y2(w.median)); ctx.stroke();
+
+    windows.slice(0, k + 1).forEach((v) => dot(x(v.t0), y3(v.median), v.median > threshold ? "#d62728" : "#2ca02c", 3));
+    line(y3, threshold, "#d62728");
+    ctx.fillStyle = "black"; ctx.textAlign = "center";
+    for (let t = 0; t <= tMax; t += 5) ctx.fillText(t + " s", x(t), 552);
+
+    const failed = windows.slice(0, k + 1).filter((v) => v.median > threshold).length;
+    const verdict = k < windows.length - 1
+      ? (failed ? "<b style='color: #d62728'>LOST</b>" : "tracked so far")
+      : (failed ? "<b style='color: #d62728'>LOST</b> (" + failed + " failed windows)" : "<b style='color: #2ca02c'>TRACKED</b>");
+    $("status").innerHTML = "Window " + (k + 1) + "/" + windows.length + " (" + w.t0.toFixed(1) + "-" + w.t1.toFixed(1) +
+      " s, " + (w.j - w.i) + " onsets): median error <b>" + w.median.toFixed(3) + "</b> beats " +
+      (w.median > threshold ? "&gt;" : "&le;") + " " + threshold.toFixed(2) + " &rarr; " + verdict;
+    $("slider").value = k;
+  }
+
+  function stop() {
+    clearInterval(timer); timer = null;
+    $("play").innerHTML = "&#9654; Play";
+  }
+
+  function update() {  // after changing a control
+    stop();
+    run = data.runs[$("condition").value][$("follower").value];
+    errors = run.errors.map((e) => e === null ? Infinity : e);
+    $("durationText").textContent = $("duration").value + " s";
+    $("thresholdText").textContent = (+$("threshold").value).toFixed(2) + " beats";
+    windows = makeWindows(+$("duration").value);
+    k = 0;
+    $("slider").max = windows.length - 1;
+    draw();
+  }
+
+  const go = (i) => { stop(); k = Math.max(0, Math.min(windows.length - 1, i)); draw(); };
+
+  Object.keys(data.runs).forEach((name) => $("condition").add(new Option(name, name)));
+  Object.keys(Object.values(data.runs)[0]).forEach((name) => $("follower").add(new Option(name, name)));
+  $("condition").selectedIndex = $("condition").length - 1;
+  $("follower").value = "Outer-product HMM";
+  $("duration").value = data.duration;
+  $("threshold").value = data.threshold;
+  ["condition", "follower", "duration", "threshold"].forEach((id) => { $(id).oninput = update; });
+  $("play").onclick = () => {
+    if (timer) return stop();
+    if (k >= windows.length - 1) k = 0;
+    $("play").innerHTML = "&#10074;&#10074; Pause";
+    timer = setInterval(() => { k++; draw(); if (k >= windows.length - 1) stop(); }, 120);
+  };
+  $("prev").onclick = () => go(k - 1);
+  $("next").onclick = () => go(k + 1);
+  $("slider").oninput = () => go(+$("slider").value);
+  update();
+</script>
+"""
+
+
+def tracking_player(
+    runs: Dict[str, Dict[str, np.ndarray]],
+    gt_perf_sec: np.ndarray,
+    gt_score_beat: np.ndarray,
+) -> None:
+    """
+    Player that slides the tracking window over a performance.
+
+    Parameters
+    ----------
+    runs : Dict[str, Dict[str, np.ndarray]]
+        Alignment path of each follower, for each version of the performance.
+    gt_perf_sec : np.ndarray
+        Ground truth onset times (s).
+    gt_score_beat : np.ndarray
+        Ground truth positions (beats).
+    """
+    order = np.argsort(gt_perf_sec, kind="stable")
+    onsets, beats = gt_perf_sec[order], gt_score_beat[order]
+    data = {
+        "onsets": onsets.tolist(),
+        "beats": beats.tolist(),
+        "tMax": float(max(path[0].max() for paths in runs.values() for path in paths.values())),
+        "duration": ONSET_WINDOW_DURATION,
+        "threshold": TRACKING_THRESHOLD,
+        "runs": {
+            condition: {
+                name: {
+                    "path": path[:, np.argsort(path[0], kind="stable")].tolist(),
+                    "errors": [
+                        float(e) if np.isfinite(e) else None
+                        for e in tracking_errors(path, onsets, beats)
+                    ],
+                }
+                for name, path in paths.items()
+            }
+            for condition, paths in runs.items()
+        },
+    }
+    page = TRACKING_PLAYER.replace("__DATA__", json.dumps(data))
+    display(
+        HTML(
+            f'<iframe srcdoc="{html.escape(page)}" width="930" height="660" frameborder="0"></iframe>'
+        )
+    )

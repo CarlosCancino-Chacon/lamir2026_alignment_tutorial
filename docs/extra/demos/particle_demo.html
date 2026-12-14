@@ -1,0 +1,1211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<script>
+  (function(){
+    // Follow the theme of the book when embedded in it; otherwise use the stored/system preference.
+    let t = null;
+    try {
+      if (window.parent !== window) {
+        t = window.parent.document.documentElement.dataset.theme;
+        document.documentElement.classList.add('embedded');
+      }
+    } catch (e) {}
+    if (t !== 'light' && t !== 'dark') t = localStorage.getItem('theme');
+    if (t !== 'light' && t !== 'dark') {
+      t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+    document.documentElement.setAttribute('data-theme', t);
+  })();
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Score Following with a Particle Filter</title>
+<script>
+  MathJax = {
+    tex: { packages: {'[+]': ['html']}, inlineMath: [['$','$']] },
+    startup: { typeset: false }
+  };
+</script>
+<script src="tex-svg-full.js" defer></script>
+<style>
+  :root {
+    --bg: #14181e;
+    --surface: #222832;
+    --border: #48566b;
+    --text: #ced6dd;
+    --text-muted: #9ca4af;
+    --accent: #3fb1c5;
+    --accent-glow: rgba(82,143,228,0.3);
+    --note-a: #ff6b8a;
+    --note-b: #4ecdc4;
+    --path: #ffd93d;
+    --cell-low: #1a2332;
+    --cell-high: #4a1942;
+    --error: #ff4d6a;
+    --pred-diag:  #ffbe76;
+    --pred-vert:  #6ab04c;
+    --pred-horiz: #74b9ff;
+    --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+  }
+
+  html[data-theme="light"] {
+    --bg: #ffffff;
+    --surface: #f3f4f5;
+    --border: #d1d5da;
+    --text: #222832;
+    --text-muted: #48566b;
+    --accent: #0a7d91;
+    --accent-glow: rgba(23,109,232,0.2);
+    --note-a: #e0405f;
+    --note-b: #1a9e96;
+    --path: #b07d00;
+    --cell-low: #d2e4f8;
+    --cell-high: #f0cce8;
+    --error: #d63050;
+    --pred-diag:  #e0900a;
+    --pred-vert:  #4a8a2a;
+    --pred-horiz: #2978d4;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  header {
+    text-align: center;
+    padding: 28px 20px 12px;
+    position: relative;
+  }
+
+  header h1 {
+    font-size: 1.5rem;
+    font-weight: 600;
+    letter-spacing: -0.5px;
+    color: var(--accent);
+  }
+
+  header p {
+    color: var(--text-muted);
+    font-size: 0.8rem;
+    margin-top: 6px;
+  }
+
+  .layout {
+    display: grid;
+    grid-template-columns: 1fr;
+    grid-template-rows: auto auto auto auto auto;
+    gap: 16px;
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 20px;
+    align-items: start;
+  }
+
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    overflow: hidden;
+  }
+
+  .panel-title {
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: var(--text-muted);
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .panel-title .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    display: inline-block;
+    flex-shrink: 0;
+  }
+
+  .dot-a    { background: var(--note-a); }
+  .dot-b    { background: var(--note-b); }
+  .dot-path { background: var(--path); }
+
+  /* ── Panel grid rows ── */
+  .perf-panel     { grid-column: 1; grid-row: 1; }
+  .main-panel     { grid-column: 1; grid-row: 2; }
+  .equation-panel { grid-column: 1; grid-row: 3; display: none; }
+  .controls-panel { grid-column: 1; grid-row: 4; }
+  .settings-panel { grid-column: 1; grid-row: 5; }
+
+  /* ── Score + Cost Matrix side-by-side ── */
+  .main-flex {
+    display: flex;
+    gap: 0;
+    align-items: flex-start;
+  }
+
+  .main-score {
+    flex-shrink: 0;
+  }
+
+  .main-matrix {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .matrix-divider {
+    width: 1px;
+    background: var(--border);
+    align-self: stretch;
+    margin: 0 16px;
+    flex-shrink: 0;
+    min-height: 40px;
+  }
+
+  /* ── Performance panel header controls ── */
+  .perf-header-controls {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  /* ── T input ── */
+  .t-num-input {
+    width: 48px;
+    background: var(--border);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 5px 8px;
+    font-family: var(--font);
+    font-size: 0.75rem;
+    text-align: center;
+    outline: none;
+    transition: border-color 0.15s;
+    -moz-appearance: textfield;
+  }
+  .t-num-input::-webkit-inner-spin-button,
+  .t-num-input::-webkit-outer-spin-button { -webkit-appearance: none; }
+  .t-num-input:focus { border-color: var(--accent); }
+
+  .piano-roll {
+    position: relative;
+    cursor: pointer;
+    border-radius: 6px;
+    overflow: hidden;
+  }
+
+  .piano-roll canvas {
+    display: block;
+    width: 100%;
+    border-radius: 6px;
+  }
+
+  #matrixCanvas {
+    display: block;
+    border-radius: 6px;
+  }
+
+  .controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  button {
+    background: var(--border);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 18px;
+    font-family: var(--font);
+    font-size: 0.8rem;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  button:hover {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+
+  button:active {
+    transform: scale(0.97);
+  }
+
+  button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    padding: 8px 28px;
+  }
+
+  button.primary:hover {
+    box-shadow: 0 0 20px var(--accent-glow);
+  }
+
+  .speed-control {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+  }
+
+  .speed-control input[type="range"] {
+    width: 100px;
+    accent-color: var(--accent);
+  }
+
+  .design-control {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+  }
+
+  .design-control select {
+    background: var(--border);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-family: var(--font);
+    font-size: 0.75rem;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    outline: none;
+    appearance: none;
+    -webkit-appearance: none;
+    padding-right: 24px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%238b8fa3'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 8px center;
+  }
+
+  .design-control select:focus {
+    border-color: var(--accent);
+  }
+
+  .controls-divider {
+    width: 1px;
+    height: 24px;
+    background: var(--border);
+    flex-shrink: 0;
+  }
+
+  .weights-control {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+  }
+
+  .weight-field {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .weight-field label {
+    font-size: 0.65rem;
+    letter-spacing: 0.5px;
+    color: var(--text-muted);
+    white-space: nowrap;
+    font-family: var(--font);
+  }
+
+  .weight-field input[type="number"] {
+    width: 52px;
+    background: var(--border);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 5px 8px;
+    font-family: var(--font);
+    font-size: 0.75rem;
+    text-align: center;
+    outline: none;
+    transition: border-color 0.15s;
+    -moz-appearance: textfield;
+  }
+
+  .weight-field input[type="number"]::-webkit-inner-spin-button,
+  .weight-field input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; }
+
+  .weight-field input[type="number"]:focus {
+    border-color: var(--accent);
+  }
+
+  .weight-field input[type="number"].invalid {
+    border-color: var(--error) !important;
+    background: rgba(255, 77, 106, 0.12);
+  }
+
+  .weights-warning {
+    flex-basis: 100%;
+    text-align: center;
+    font-size: 0.7rem;
+    color: var(--error);
+    display: none;
+    margin-top: 2px;
+  }
+
+  .weights-warning.visible {
+    display: block;
+  }
+
+  .status {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    min-width: 200px;
+    text-align: center;
+  }
+
+  .legend {
+    display: flex;
+    gap: 16px;
+    justify-content: center;
+    margin-top: 8px;
+    font-size: 0.7rem;
+    color: var(--text-muted);
+    flex-wrap: wrap;
+  }
+
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .legend-swatch {
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    flex-shrink: 0;
+  }
+
+  .theme-toggle {
+    position: fixed;
+    top: 14px;
+    right: 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    border-radius: 20px;
+    padding: 5px 12px;
+    font-family: var(--font);
+    font-size: 0.7rem;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    letter-spacing: 0.5px;
+    z-index: 100;
+  }
+
+  .theme-toggle:hover {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+
+  .equation-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+
+  .equation-close {
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    font-size: 1rem;
+    cursor: pointer;
+    padding: 0 4px;
+    line-height: 1;
+    transition: color 0.15s;
+  }
+  .equation-close:hover { color: var(--text); background: none; }
+
+  .equation-content {
+    font-size: 1rem;
+    overflow-x: auto;
+    padding: 4px 0;
+  }
+
+  .equation-legend {
+    display: flex;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-top: 12px;
+    font-size: 0.7rem;
+    color: var(--text-muted);
+  }
+
+  .equation-legend-item {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .equation-legend-swatch {
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    flex-shrink: 0;
+  }
+
+  @media (max-width: 700px) {
+    header h1 { font-size: 1.2rem; }
+    .main-flex { flex-direction: column; }
+    .matrix-divider { width: auto; height: 1px; margin: 12px 0; align-self: stretch; }
+    .perf-header-controls { margin-left: 0; }
+  }
+
+  /* embedded in the book: the book provides the title, theme switch and navigation */
+  html.embedded header, html.embedded .theme-toggle { display: none !important; }
+  html.embedded body { min-height: 0 !important; }
+
+  /* multiscale view */
+  .seq-label { font-size: 0.7rem; color: var(--text-muted); margin: 8px 0 4px; }
+  .perf-panel canvas { display: block; max-width: 100%; cursor: pointer; }
+  .stage-title { font-size: 0.95rem; font-weight: 600; color: var(--accent); }
+  .stage-text { font-size: 0.8rem; min-height: 2.6em; margin: 4px 0 14px; }
+  .ms-flex { display: flex; flex-wrap: wrap; align-items: flex-start; }
+  .ms-flex .main-matrix { flex: 1 1 400px; }
+  .pyramid { min-width: 140px; }
+  .thumb { display: block; border: 2px solid transparent; border-radius: 4px; cursor: pointer; }
+  .thumb.current { border-color: var(--accent); }
+  #matrixCanvas { max-width: 100%; height: auto !important; cursor: pointer; }
+  .pf-flex { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+  .pf-flex canvas { display: block; max-width: 100%; height: auto !important; }
+  #particleCanvas { cursor: pointer; margin-top: 8px; }
+</style>
+<link rel="stylesheet" href="book-theme.css">
+</head>
+<body>
+<button class="theme-toggle" id="themeToggle"></button>
+
+<header>
+  <a href="../ch1_intro/intro_alignment.html" target="_top" style="display:inline-block;margin-bottom:10px;font-size:0.75rem;color:var(--text-muted);text-decoration:none;letter-spacing:0.5px;">← Introduction to Alignment</a>
+  <h1>Online Music Alignment with a Particle Filter</h1>
+</header>
+
+<div class="layout">
+
+  <div class="panel perf-panel">
+    <div class="panel-title">
+      <span class="dot dot-a"></span> Performance
+      <div class="perf-header-controls">
+        <div class="design-control">
+          <span>Pattern</span>
+          <select id="perfPreset">
+            <option value="mixed">Mixed</option>
+            <option value="perfect">Perfect</option>
+            <option value="deletions">Deletions</option>
+            <option value="insertions">Insertions</option>
+          </select>
+        </div>
+        <div class="design-control">
+          <span>T =</span>
+          <input type="number" id="tInput" class="t-num-input" value="17" min="1" max="24">
+        </div>
+      </div>
+    </div>
+    <div class="piano-roll"><canvas id="canvasA"></canvas></div>
+    <div class="seq-label">Notes arrive one at a time. Click a piano roll to change a note.</div>
+  </div>
+
+  <div class="panel main-panel">
+    <div class="stage-title" id="stageTitle"></div>
+    <div class="stage-text" id="stageText"></div>
+    <div class="pf-flex">
+      <div>
+        <div class="panel-title"><span class="dot dot-b"></span> Score and particles</div>
+        <canvas id="canvasB"></canvas>
+        <canvas id="particleCanvas"></canvas>
+      </div>
+      <div class="main-matrix">
+        <div class="panel-title"><span class="dot dot-path"></span> Weight per score note, one row per incoming note</div>
+        <canvas id="matrixCanvas"></canvas>
+      </div>
+    </div>
+    <div class="legend">
+      <div class="legend-item"><div class="legend-swatch" style="background:var(--accent)"></div> Particle (size: weight)</div>
+      <div class="legend-item"><div class="legend-swatch" style="background:#ff9f43"></div> Heaviest 20%</div>
+      <div class="legend-item"><div class="legend-swatch" style="background:var(--path)"></div> Estimated position</div>
+    </div>
+  </div>
+
+  <div class="panel equation-panel" id="equationPanel">
+    <div class="equation-header">
+      <div class="panel-title" style="margin-bottom:0"><span class="dot dot-path"></span> Particle Computation</div>
+      <button class="equation-close" id="closeEquation" title="Close">✕</button>
+    </div>
+    <div class="equation-content" id="equationContent"></div>
+  </div>
+
+  <div class="panel controls-panel">
+    <div class="controls">
+      <button id="btnReset">Reset</button>
+      <button id="btnStepBack">&#9664; Step</button>
+      <button id="btnPlay" class="primary">&#9654; Play</button>
+      <button id="btnStepFwd">Step &#9654;</button>
+      <button id="btnSkip">Skip to End</button>
+      <div class="speed-control">
+        <span>Speed</span>
+        <input type="range" id="speedSlider" min="1" max="12" value="3">
+        <span id="speedLabel">3×</span>
+      </div>
+      <div class="status" id="status"></div>
+    </div>
+  </div>
+
+  <div class="panel settings-panel">
+    <div class="controls">
+      <div class="weights-control">
+        <div class="weight-field"><label>Performed BPM</label><input type="number" id="bpmInput" value="60" min="30" max="120" step="5"></div>
+        <div class="weight-field"><label>Particles</label><input type="number" id="countInput" value="200" min="5" max="1000" step="5"></div>
+        <div class="weight-field"><label>Seed</label><input type="number" id="seedInput" value="1984" min="0"></div>
+      </div>
+      <div class="controls-divider"></div>
+      <div class="weights-control">
+        <div class="weight-field"><label>Tempo spread σ</label><input type="number" id="spreadInput" value="0.1" min="0" max="1" step="0.05"></div>
+        <div class="weight-field"><label>Tempo correction</label><input type="number" id="gainInput" value="0.45" min="0" max="50" step="0.05"></div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// Particle filter as in Matchmaker's ParticleFilterKorzeniowski (MIDI observations),
+// after Korzeniowski et al. (ICMC 2013). One observation per performed note; the
+// score is one note per beat at 60 BPM.
+const NOTE_NAMES = ['C', 'D', 'E', 'F', 'G', 'A', 'B', 'C\''];
+const NUM_PITCHES = NOTE_NAMES.length;
+const CELL = 36;
+const PR_CELL = 22;
+
+// ── Performance presets ────────────────────────────────────────────────────
+const PERF_PRESETS = {
+  mixed:      [7, 5, 6, 4, 7, 7, 5, 5, 6, 4, 7, 5, 5, 4, 4, 3, 1],
+  perfect:    [7, 7, 5, 6, 4, 7, 7, 5, 6, 4, 7, 7, 5, 6, 4, 3, 1],
+  deletions:  [7, 5, 6, 4, 7, 5, 6, 4, 7, 5, 6, 4, 3, 1],
+  insertions: [7, 7, 7, 5, 6, 4, 4, 7, 7, 5, 5, 6, 4, 7, 7, 5, 6, 6, 4, 3, 1],
+};
+
+let currentT  = 17;
+let seqA = PERF_PRESETS.mixed.slice(0, currentT);
+// First phrase of Cielito lindo (Q. Mendoza y Cortés): C' C' A B G, three times, then F D
+let seqB = [7, 7, 5, 6, 4, 7, 7, 5, 6, 4, 7, 7, 5, 6, 4, 3, 1];
+
+// ── Algorithm ──────────────────────────────────────────────────────────────
+// ── Random numbers ─────────────────────────────────────────────────────────
+// The generator of numpy's RandomState (Mersenne Twister), so that the demo
+// draws the same numbers as Matchmaker
+function randomState(seed) {
+  const mt = new Uint32Array(624);
+  mt[0] = seed >>> 0;
+  for (let i = 1; i < 624; i++) mt[i] = Math.imul(1812433253, mt[i - 1] ^ (mt[i - 1] >>> 30)) + i;
+  let index = 624, spare = null;
+  const next = () => {
+    if (index === 624) {
+      for (let i = 0; i < 624; i++) {
+        const y = (mt[i] & 0x80000000) | (mt[(i + 1) % 624] & 0x7fffffff);
+        mt[i] = mt[(i + 397) % 624] ^ (y >>> 1) ^ (y & 1 ? 0x9908b0df : 0);
+      }
+      index = 0;
+    }
+    let y = mt[index++];
+    y ^= y >>> 11;
+    y ^= (y << 7) & 0x9d2c5680;
+    y ^= (y << 15) & 0xefc60000;
+    return (y ^ (y >>> 18)) >>> 0;
+  };
+  const rand = () => ((next() >>> 5) * 67108864 + (next() >>> 6)) / 9007199254740992;
+  const normal = (mean, sd) => {      // polar method
+    if (spare !== null) { const z = spare; spare = null; return mean + sd * z; }
+    let a, b, r;
+    do { a = 2 * rand() - 1; b = 2 * rand() - 1; r = a * a + b * b; } while (r >= 1 || r === 0);
+    const f = Math.sqrt(-2 * Math.log(r) / r);
+    spare = f * a;
+    return mean + sd * f * b;
+  };
+  return { rand, normal };
+}
+
+// ── Algorithm ──────────────────────────────────────────────────────────────
+const SCORE_BPM = 60;
+const RESOLUTION = 0.1;               // beat grid used to look up the score
+
+let X, Y, params, stages, history;
+
+const clip = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+
+// Grid point closest to a position, as used to look up the score
+function gridBeat(x) {
+  const length = Math.ceil((Y.length + RESOLUTION) / RESOLUTION);
+  let i = clip(Math.floor(x / RESOLUTION), 0, length - 1);
+  if (i + 1 < length && x - i * RESOLUTION > (i + 1) * RESOLUTION - x) i++;
+  return i * RESOLUTION;
+}
+
+function likelihood(x, pitch) {
+  const beat = gridBeat(x);
+  const expected = beat < Y.length ? Y[Math.floor(beat)] : null;
+  const pf = expected === pitch ? 1 : 0;   // single notes either match or not
+  let nearest = 0;
+  for (let k = 1; k < Y.length; k++) if (Math.abs(k - beat) < Math.abs(nearest - beat)) nearest = k;
+  const atOnset = Math.exp(-((x - nearest) ** 2) / (2 * 0.25 ** 2));
+  const po = 0.95 * atOnset + 0.05 * (1 - atOnset);
+  const value = Math.exp(0.8 * Math.log(Math.max(pf, 1e-300)) + 0.2 * Math.log(Math.max(po, 1e-300)));
+  return { pf, po, value };
+}
+
+// Run the whole performance and keep the state of every step
+function follow() {
+  const N = params.count, M = Y.length;
+  const rng = randomState(params.seed);
+  const interval = SCORE_BPM / params.bpm;       // seconds between performed notes
+  let x = new Array(N).fill(0);
+  let m = Array.from({ length: N }, () => Math.log2(SCORE_BPM) + rng.normal(0, 0.1));
+  let l = m.slice();                             // slowly changing local tempo
+  let weights = new Array(N).fill(1 / N);
+  let lastOnset = new Array(N).fill(0);
+  let estimate = 0, previousTime = 0;
+
+  history = [];
+  const start = { x: x.slice(), m: m.slice() };
+  for (let n = 0; n < X.length; n++) {
+    const time = n * interval;
+    const before = { x: x.slice(), m: m.slice() };
+
+    // 1. predict: move every particle by its tempo ...
+    const moved = x.map((xi, i) => {
+      let delta = 2 ** m[i] * (time - previousTime) / 60;
+      if (delta > 3) delta = 1; else if (delta < 1 / 3) delta = 1 / 3;
+      return clip(xi + delta, 0, M - 1);
+    });
+    // ... and update the tempo of those that crossed a note onset
+    const onsetsUpTo = v => Math.min(Math.floor(v) + 1, M);
+    const crossed = [];
+    moved.forEach((xi, i) => { if (onsetsUpTo(xi) > onsetsUpTo(x[i])) crossed.push(i); });
+    if (crossed.length) {
+      for (const i of crossed) {
+        const onset = onsetsUpTo(moved[i]) - 1;
+        const delta = onsetsUpTo(moved[i]) - onsetsUpTo(x[i]);
+        let phase = 0;
+        if (onset > 0) {
+          const expected = (onset - clip(onset - delta, 0, M - 1)) / (2 ** m[i] / 60);
+          phase = (time - lastOnset[i] - expected) / (expected * 60);
+          lastOnset[i] = time;
+        }
+        m[i] += params.gain * phase;
+      }
+      const low = rng.normal(-5, 5), high = rng.normal(5, 5);
+      for (const i of crossed) {
+        let bpm = 2 ** m[i];
+        bpm = bpm > 2 * SCORE_BPM ? SCORE_BPM + low : bpm < SCORE_BPM / 2 ? SCORE_BPM + high : bpm;
+        l[i] = Math.log2((2 * 2 ** l[i] + bpm) / 3);
+      }
+      const wide = crossed.map(() => rng.rand() < 0.2);
+      crossed.forEach((i, k) => { m[i] = l[i] + rng.normal(0, wide[k] ? 0.4 : params.spread); });
+    }
+    x = moved;
+    const predicted = { x: x.slice(), m: m.slice() };
+
+    // 2. weigh every particle by how well it explains the note
+    const like = x.map(xi => likelihood(xi, X[n]));
+    const prior = weights;
+    weights = weights.map((w, i) => w * like[i].value + 1e-300);
+    const total = weights.reduce((a, b) => a + b, 0);
+    weights = weights.map(w => w / total);
+
+    // 3. estimate: mean of the heaviest 20%, resample if too few particles count
+    const order = weights.map((_, i) => i).sort((a, b) => weights[a] - weights[b] || a - b);
+    const best = order.slice(-Math.max(1, Math.floor(0.2 * N)));
+    estimate = best.reduce((a, i) => a + x[i], 0) / best.length;
+    const ess = 1 / weights.reduce((a, w) => a + w * w, 0);
+    const record = { before, predicted, prior, like, weights: weights.slice(), best: new Set(best),
+                     crossed: crossed.length, estimate, ess, resampled: ess < N / 2 };
+
+    if (record.resampled) {
+      const u = rng.rand();
+      const cumulative = [];
+      weights.reduce((a, w, i) => (cumulative[i] = a + w), 0);
+      let k = 0;
+      const picks = weights.map((_, i) => {
+        const position = (u + i) / N;
+        while (k < N - 1 && cumulative[k] < position) k++;
+        return k;
+      });
+      [x, m, l, lastOnset] = [x, m, l, lastOnset].map(a => picks.map(i => a[i]));
+      weights = new Array(N).fill(1 / N);
+      record.after = { x: x.slice(), m: m.slice() };
+    }
+    history.push(record);
+    previousTime = time;
+  }
+  return start;
+}
+
+function compute() {
+  const read = (id, fallback, lo, hi) => {
+    const v = parseFloat(document.getElementById(id).value);
+    return clip(Number.isFinite(v) ? v : fallback, lo, hi);
+  };
+  params = {
+    bpm: read('bpmInput', 60, 30, 120), count: Math.round(read('countInput', 200, 5, 1000)),
+    seed: Math.round(read('seedInput', 1984, 0, 4294967295)), spread: read('spreadInput', 0.1, 0, 1), gain: read('gainInput', 0.45, 0, 50),
+  };
+  X = seqA.slice();
+  Y = seqB.slice();
+  const start = follow();
+
+  stages = [{ n: -1, phase: 'start', cloud: start, estimate: null, title: 'Start: all particles at the first note',
+    text: `Each of the ${params.count} particles is a guess of the score position and the tempo. Positions start at the first note, tempi scatter around ${SCORE_BPM} BPM.` }];
+  history.forEach((h, n) => {
+    const previous = n ? history[n - 1].estimate : null;
+    stages.push({ n, phase: 'predict', cloud: h.predicted, estimate: previous, title: `Note ${n}: predict`,
+      text: `Every particle moves ahead by its own tempo. ${h.crossed ? `${h.crossed} particles crossed a note onset and draw a new tempo.` : 'No particle crossed a note onset.'}` });
+    stages.push({ n, phase: 'weigh', cloud: h.predicted, weights: h.weights, best: h.best, estimate: h.estimate,
+      title: `Note ${n}: weigh and estimate (played ${NOTE_NAMES[X[n]]})`,
+      text: `Particles on a matching score note, close to its onset, gain weight. The estimate is the mean position of the heaviest 20%, however small their weight: ${h.estimate.toFixed(2)} (score note ${Math.floor(h.estimate)}).` });
+    stages.push({ n, phase: 'resample', cloud: h.resampled ? h.after : h.predicted, weights: h.resampled ? null : h.weights,
+      best: h.resampled ? null : h.best, estimate: h.estimate, title: `Note ${n}: ${h.resampled ? 'resample' : 'no resampling'}`,
+      text: h.resampled
+        ? `The effective number of particles, ${h.ess.toFixed(0)}, is below ${params.count / 2}: draw a new set according to the weights. Light particles disappear, heavy ones are copied.`
+        : `The effective number of particles, ${h.ess.toFixed(0)}, is at least ${params.count / 2}: keep the particles and their weights.` });
+  });
+}
+
+// ── Drawing ────────────────────────────────────────────────────────────────
+let step = 0, playing = false, timer = null, selected = null, geometry = null;
+function css(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+function setupCanvas(canvas, w, h) {
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = w * dpr;
+  canvas.height = h * dpr;
+  canvas.style.width = w + 'px';
+  canvas.style.height = h + 'px';
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  return ctx;
+}
+
+function drawPath(ctx, path, x, y, color, width, dash) {
+  if (!path.length) return;
+  ctx.beginPath();
+  ctx.setLineDash(dash || []);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.lineJoin = 'round';
+  path.forEach(([i, j], k) => k ? ctx.lineTo(x(j), y(i)) : ctx.moveTo(x(j), y(i)));
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function getColors() {
+  const light = document.documentElement.getAttribute('data-theme') === 'light';
+  return {
+    surface:       light ? '#ffffff'               : '#222832',
+    border:        light ? '#d1d5da'               : '#48566b',
+    muted:         light ? '#48566b'               : '#9ca4af',
+    accent:        light ? '#176de8'               : '#528fe4',
+    noteA:         light ? '#e0405f'               : '#ff6b8a',
+    noteADim:      light ? 'rgba(224,64,95,0.15)'  : 'rgba(255,107,138,0.15)',
+    noteB:         light ? '#1a9e96'               : '#4ecdc4',
+    noteBDim:      light ? 'rgba(26,158,150,0.15)' : 'rgba(78,205,196,0.15)',
+    path:          light ? '#b07d00'               : '#ffd93d',
+    pathFill:      light ? 'rgba(176,125,0,0.2)'   : 'rgba(255,217,61,0.35)',
+    cellLow:       light ? [210, 228, 248]          : [26, 35, 50],
+    cellHigh:      light ? [240, 175, 220]          : [74, 25, 66],
+    cellEmpty:     light ? 'rgba(0,0,0,0.03)'       : 'rgba(255,255,255,0.02)',
+    cellText:      light ? 'rgba(0,0,0,0.65)'       : 'rgba(255,255,255,0.6)',
+    compareStroke: light ? '#1a1d2e'               : '#ffffff',
+    rowStripe:     light ? 'rgba(0,0,0,0.03)'       : 'rgba(255,255,255,0.02)',
+  };
+}
+
+function drawPianoRoll(canvasId, seq, color, dimColor, highlightSteps, compareIdx) {
+  const C = getColors();
+  const canvas = document.getElementById(canvasId);
+  const n = seq.length;
+  const w = n * PR_CELL + 40;
+  const h = NUM_PITCHES * PR_CELL + 24;
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = w * dpr;
+  canvas.height = h * dpr;
+  canvas.style.width = w + 'px';
+  canvas.style.height = h + 'px';
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+
+  ctx.fillStyle = C.surface;
+  ctx.fillRect(0, 0, w, h);
+
+  const ox = 40, oy = 0;
+
+  for (let p = 0; p < NUM_PITCHES; p++) {
+    const y = oy + (NUM_PITCHES - 1 - p) * PR_CELL;
+    ctx.fillStyle = p % 2 === 0 ? C.rowStripe : 'transparent';
+    ctx.fillRect(ox, y, n * PR_CELL, PR_CELL);
+
+    ctx.fillStyle = C.muted;
+    ctx.font = '10px system-ui, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(NOTE_NAMES[p], ox - 6, y + PR_CELL / 2);
+  }
+
+  for (let s = 0; s < n; s++) {
+    for (let p = 0; p < NUM_PITCHES; p++) {
+      const x = ox + s * PR_CELL;
+      const y = oy + (NUM_PITCHES - 1 - p) * PR_CELL;
+      ctx.strokeStyle = C.border;
+      ctx.lineWidth = 0.5;
+      ctx.strokeRect(x, y, PR_CELL, PR_CELL);
+    }
+  }
+
+  for (let s = 0; s < n; s++) {
+    const p = seq[s];
+    const x = ox + s * PR_CELL;
+    const y = oy + (NUM_PITCHES - 1 - p) * PR_CELL;
+    const isHighlighted = highlightSteps && highlightSteps.has(s);
+    const isCompare = compareIdx === s;
+    const r = 4;
+
+    ctx.fillStyle = (isHighlighted || isCompare) ? color : dimColor;
+    ctx.beginPath();
+    ctx.roundRect(x + 2, y + 2, PR_CELL - 4, PR_CELL - 4, r);
+    ctx.fill();
+
+    if (isHighlighted || isCompare) {
+      ctx.shadowColor = isCompare ? C.compareStroke : color;
+      ctx.shadowBlur = isCompare ? 14 : 10;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.roundRect(x + 2, y + 2, PR_CELL - 4, PR_CELL - 4, r);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+
+    if (isCompare) {
+      ctx.strokeStyle = C.compareStroke;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(x + 1, y + 1, PR_CELL - 2, PR_CELL - 2, r);
+      ctx.stroke();
+    }
+  }
+
+  ctx.fillStyle = C.muted;
+  ctx.font = '9px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  for (let s = 0; s < n; s++) {
+    ctx.fillText(s, ox + s * PR_CELL + PR_CELL / 2, h - 6);
+  }
+}
+
+const TEMPO = { lo: Math.log2(30), hi: Math.log2(160), height: 200, left: 40 };
+let dots = [];                        // particle positions on screen, for clicking
+
+// Score piano roll with the particle cloud below, on the same position axis
+function drawScore() {
+  const C = getColors();
+  const s = stages[step];
+  const current = s.estimate === null ? -1 : Math.floor(s.estimate);
+  drawPianoRoll('canvasB', seqB, C.noteB, C.noteBDim, new Set(), current);
+
+  const M = Y.length, { lo, hi, height, left } = TEMPO;
+  const ctx = setupCanvas(document.getElementById('particleCanvas'), left + M * PR_CELL, height + 30);
+  const xc = v => left + v * PR_CELL;
+  const yc = m => height - 6 - (clip(m, lo, hi) - lo) / (hi - lo) * (height - 12);
+  ctx.font = '9px system-ui, sans-serif';
+  ctx.textBaseline = 'middle';
+  ctx.strokeStyle = C.border;
+  ctx.lineWidth = 0.5;
+  for (let j = 0; j <= M; j++) {
+    ctx.beginPath(); ctx.moveTo(xc(j), 0); ctx.lineTo(xc(j), height); ctx.stroke();
+  }
+  ctx.fillStyle = C.muted;
+  ctx.textAlign = 'right';
+  [30, 60, 120].forEach(bpm => {
+    const y = yc(Math.log2(bpm));
+    ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(xc(M), y); ctx.stroke();
+    ctx.fillText(bpm, left - 6, y);
+  });
+  ctx.textAlign = 'center';
+  for (let j = 0; j < M; j++) ctx.fillText(j, xc(j + 0.5), height + 9);
+  ctx.fillText('Score position (beats) →', xc(M / 2), height + 23);
+  ctx.save();
+  ctx.translate(9, height / 2);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillText('Tempo (BPM)', 0, 0);
+  ctx.restore();
+
+  dots = s.cloud.x.map((v, i) => ({
+    i, x: xc(v), y: yc(s.cloud.m[i]),
+    r: s.weights ? clip(2.5 * Math.sqrt(s.weights[i] * params.count), 1, 7) : 2.5,
+  }));
+  const heavy = d => s.best && s.best.has(d.i);
+  dots.slice().sort((a, b) => heavy(a) - heavy(b)).forEach(d => {
+    ctx.globalAlpha = 0.6;
+    ctx.fillStyle = heavy(d) ? '#ff9f43' : C.accent;
+    ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, 2 * Math.PI); ctx.fill();
+    ctx.globalAlpha = 1;
+  });
+  if (s.estimate !== null) {
+    ctx.strokeStyle = C.path;
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(xc(s.estimate), 0); ctx.lineTo(xc(s.estimate), height); ctx.stroke();
+  }
+  if (selected !== null) {
+    const d = dots[selected];
+    ctx.strokeStyle = C.compareStroke;
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(d.x, d.y, d.r + 3, 0, 2 * Math.PI); ctx.stroke();
+  }
+}
+
+function drawRolls() {
+  const C = getColors();
+  const s = stages[step];
+  drawPianoRoll('canvasA', seqA, C.noteA, C.noteADim,
+                new Set(Array.from({ length: s.n + 1 }, (_, k) => k)), s.n);
+  drawScore();
+}
+
+function drawMatrix() {
+  const C = getColors();
+  const s = stages[step];
+  const T = X.length, M = Y.length;
+  const size = 30, left = 34, top = 8;
+  const bottom = top + T * size;
+  const ctx = setupCanvas(document.getElementById('matrixCanvas'), left + M * size + 8, bottom + 34);
+  const xc = v => left + v * size;
+  const yc = t => bottom - (t + 0.5) * size;
+  const rows = Math.max(0, s.phase === 'predict' || s.phase === 'start' ? s.n : s.n + 1);
+
+  ctx.font = '9px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (let t = 0; t < T; t++) {
+    const mass = new Array(M).fill(0);
+    if (t < rows) history[t].weights.forEach((w, i) => { mass[Math.floor(history[t].predicted.x[i])] += w; });
+    for (let j = 0; j < M; j++) {
+      const y = bottom - (t + 1) * size;
+      ctx.fillStyle = 'rgba(128,128,128,0.08)';
+      ctx.fillRect(left + j * size + 1, y + 1, size - 2, size - 2);
+      if (mass[j] < 0.005) continue;
+      ctx.globalAlpha = 0.15 + 0.6 * mass[j];
+      ctx.fillStyle = C.accent;
+      ctx.fillRect(left + j * size + 1, y + 1, size - 2, size - 2);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = css('--text');
+      ctx.fillText(Math.round(100 * mass[j]) + '%', left + j * size + size / 2, y + 10);
+    }
+  }
+  // each dot sits in the middle of the score note that contains the estimate
+  const points = history.slice(0, rows).map((h, t) => [t, Math.floor(h.estimate) + 0.5]);
+  drawPath(ctx, points, xc, yc, C.path, 2);
+  points.forEach(([t, v]) => {
+    ctx.fillStyle = C.path;
+    ctx.beginPath(); ctx.arc(xc(v), yc(t), 3.5, 0, 2 * Math.PI); ctx.fill();
+  });
+
+  ctx.fillStyle = css('--text-muted');
+  for (let j = 0; j < M; j++) ctx.fillText(j, xc(j + 0.5), bottom + 10);
+  ctx.textAlign = 'right';
+  for (let t = 0; t < T; t++) ctx.fillText(t, left - 6, yc(t));
+  ctx.textAlign = 'center';
+  ctx.fillStyle = css('--note-b');
+  ctx.fillText('Score →', xc(M / 2), bottom + 24);
+  ctx.save();
+  ctx.translate(10, top + T * size / 2);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillStyle = css('--note-a');
+  ctx.fillText('Performance →', 0, 0);
+  ctx.restore();
+}
+
+function updateEquationPanel() {
+  const panel = document.getElementById('equationPanel');
+  if (selected === null) { panel.style.display = 'none'; return; }
+  panel.style.display = 'block';
+  const s = stages[step], h = history[s.n], i = selected;
+  const bpm = v => (2 ** v).toFixed(1);
+  const x0 = h.before.x[i], x1 = h.predicted.x[i];
+  const dt = s.n ? SCORE_BPM / params.bpm : 0;
+  const changed = h.before.m[i] !== h.predicted.m[i];
+  const num = v => v >= 0.001 || v === 0 ? v.toFixed(3) : v.toExponential(1).replace(/e(.*)/, ' \\cdot 10^{$1}');
+  const { pf, po, value } = h.like[i];
+  let tex = `x &= ${x0.toFixed(2)} + \\mathrm{clip}\\!\\left(${bpm(h.before.m[i])} \\cdot ${dt.toFixed(2)} / 60\\right) = ${x1.toFixed(2)} \\\\[8pt]` +
+    `\\text{tempo} &= ${bpm(h.before.m[i])}${changed ? ` \\rightarrow ${bpm(h.predicted.m[i])}` : ''}\\ \\text{BPM} \\\\[8pt]`;
+  if (s.phase !== 'predict') {
+    tex += `\\text{likelihood} &= p_\\text{note}^{0.8} \\cdot p_\\text{onset}^{0.2} = (${num(pf)})^{0.8} \\cdot (${num(po)})^{0.2} = ${num(value)} \\\\[8pt]` +
+      `w &\\propto w_\\text{before} \\cdot \\text{likelihood} = ${num(h.prior[i])} \\cdot ${num(value)} \\quad\\rightarrow\\quad ${num(h.weights[i])}`;
+  }
+  const content = document.getElementById('equationContent');
+  content.innerHTML = `\\[\\begin{aligned}${tex}\\end{aligned}\\]`;
+  if (window.MathJax && MathJax.typesetPromise) MathJax.typesetPromise([content]).catch(console.error);
+}
+
+function render() {
+  const s = stages[step];
+  document.getElementById('stageTitle').textContent = s.title;
+  document.getElementById('stageText').textContent = s.text;
+  document.getElementById('status').textContent = `Step ${step + 1} of ${stages.length}`;
+  drawRolls();
+  drawMatrix();
+  updateEquationPanel();
+}
+
+// ── Controls ───────────────────────────────────────────────────────────────
+function goTo(k) {
+  step = Math.max(0, Math.min(stages.length - 1, k));
+  selected = null;
+  render();
+}
+
+function pause() {
+  playing = false;
+  clearTimeout(timer);
+  document.getElementById('btnPlay').innerHTML = '&#9654; Play';
+}
+
+function play() {
+  if (step === stages.length - 1) goTo(0);
+  playing = true;
+  document.getElementById('btnPlay').innerHTML = '&#9646;&#9646; Pause';
+  const tick = () => {
+    timer = setTimeout(() => {
+      goTo(step + 1);
+      if (step === stages.length - 1) pause(); else tick();
+    }, 1200 / parseInt(document.getElementById('speedSlider').value));
+  };
+  tick();
+}
+
+function reset() {
+  pause();
+  compute();
+  goTo(0);
+}
+
+document.getElementById('btnPlay').addEventListener('click', () => playing ? pause() : play());
+document.getElementById('btnStepFwd').addEventListener('click', () => { pause(); goTo(step + 1); });
+document.getElementById('btnStepBack').addEventListener('click', () => { pause(); goTo(step - 1); });
+document.getElementById('btnReset').addEventListener('click', reset);
+document.getElementById('btnSkip').addEventListener('click', () => { pause(); goTo(stages.length - 1); });
+document.getElementById('speedSlider').addEventListener('input', e => {
+  document.getElementById('speedLabel').textContent = e.target.value + '×';
+});
+['bpmInput', 'countInput', 'seedInput', 'spreadInput', 'gainInput']
+  .forEach(id => document.getElementById(id).addEventListener('change', reset));
+
+function loadPerformance() {
+  const pattern = PERF_PRESETS[document.getElementById('perfPreset').value];
+  const T = parseInt(document.getElementById('tInput').value) || pattern.length;
+  seqA = pattern.slice(0, Math.max(1, T));
+  currentT = seqA.length;
+  document.getElementById('tInput').value = currentT;
+  reset();
+}
+document.getElementById('tInput').addEventListener('change', loadPerformance);
+document.getElementById('perfPreset').addEventListener('change', () => {
+  document.getElementById('tInput').value = '';
+  loadPerformance();
+});
+
+[['canvasA', () => seqA], ['canvasB', () => seqB]].forEach(([id, sequence]) => {
+  document.getElementById(id).addEventListener('click', e => {
+    const box = e.target.getBoundingClientRect();
+    const scale = parseFloat(e.target.style.width) / box.width;
+    const n = Math.floor(((e.clientX - box.left) * scale - 40) / PR_CELL);
+    const pitch = NUM_PITCHES - 1 - Math.floor((e.clientY - box.top) * scale / PR_CELL);
+    if (n >= 0 && n < sequence().length && pitch >= 0 && pitch < NUM_PITCHES) {
+      sequence()[n] = pitch;
+      reset();
+    }
+  });
+});
+
+document.getElementById('particleCanvas').addEventListener('click', e => {
+  const box = e.target.getBoundingClientRect();
+  const scale = parseFloat(e.target.style.width) / box.width;
+  const x = (e.clientX - box.left) * scale, y = (e.clientY - box.top) * scale;
+  const s = stages[step];
+  if (s.phase !== 'predict' && s.phase !== 'weigh') return;     // indices change when resampling
+  const near = dots.map(d => [Math.hypot(d.x - x, d.y - y), d.i]).sort((a, b) => a[0] - b[0])[0];
+  selected = near[0] < 8 && selected !== near[1] ? near[1] : null;
+  pause();
+  render();
+});
+document.getElementById('closeEquation').addEventListener('click', () => { selected = null; render(); });
+
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space') { e.preventDefault(); if (playing) pause(); else play(); }
+  if (e.code === 'ArrowRight') { e.preventDefault(); pause(); goTo(step + 1); }
+  if (e.code === 'ArrowLeft') { e.preventDefault(); pause(); goTo(step - 1); }
+  if (e.code === 'KeyR') reset();
+});
+
+function updateThemeToggle() {
+  const light = document.documentElement.getAttribute('data-theme') === 'light';
+  document.getElementById('themeToggle').textContent = light ? '☾ Dark' : '☀ Light';
+}
+
+document.getElementById('themeToggle').addEventListener('click', () => {
+  const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', next);
+  localStorage.setItem('theme', next);
+  updateThemeToggle();
+  render();
+});
+
+updateThemeToggle();
+reset();
+</script>
+
+<script>
+  // Embedded in the book: follow its light/dark switch and report our height so the iframe fits.
+  if (window.parent !== window) {
+    try {
+      new MutationObserver(() => {
+        const t = window.parent.document.documentElement.dataset.theme;
+        if ((t === 'light' || t === 'dark') && t !== document.documentElement.getAttribute('data-theme')) {
+          document.getElementById('themeToggle').click();
+        }
+      }).observe(window.parent.document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    } catch (e) {}
+    const sendHeight = () => window.parent.postMessage(
+      { type: 'demo-height', height: document.documentElement.scrollHeight }, '*');
+    new ResizeObserver(sendHeight).observe(document.body);
+    window.addEventListener('load', sendHeight);
+  }
+</script>
+</body>
+</html>

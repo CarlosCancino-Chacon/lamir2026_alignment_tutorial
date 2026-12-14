@@ -1,0 +1,94 @@
+/* Look of the website (sphinx-book-theme) for the interactive demos.
+   Linked after each demo's own <style>, so these rules take precedence. */
+
+:root {
+  --bg: #121212;
+  --surface: #222832;
+  --control: #29313d;
+  --border: #48566b;
+  --text: #ced6dd;
+  --text-muted: #9ca4af;
+  --accent: #528fe4;
+  --accent-glow: rgba(82, 143, 228, 0.3);
+  --font: system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol";
+  --radius: 0.25rem;
+}
+
+html[data-theme="light"] {
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --control: #f3f4f5;
+  --border: #d1d5da;
+  --text: #222832;
+  --text-muted: #48566b;
+  --accent: #176de8;
+  --accent-glow: rgba(23, 109, 232, 0.2);
+}
+
+body { font-family: var(--font); line-height: 1.5; }
+
+header h1 { color: var(--text); font-size: 1.75rem; font-weight: 700; letter-spacing: normal; }
+
+/* panels look like the cards of the website */
+.panel {
+  border-radius: var(--radius);
+  box-shadow: 0 0.125rem 0.25rem rgba(0, 0, 0, 0.1);
+}
+.panel-title, .tempo-title {
+  color: var(--text);
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.panel-title-note { font-weight: 400; color: var(--text-muted); }
+.stage-title { color: var(--text); font-size: 1.1rem; font-weight: 600; }
+.now-playing-label { letter-spacing: normal; text-transform: none; }
+
+/* controls */
+button, select, input[type="number"],
+.design-control select, .ctl select, .ctl input[type="number"],
+.weight-field input[type="number"], .t-num-input,
+.player-inner button, .pbtn, .toggle-btn {
+  background-color: var(--control);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-family: var(--font);
+}
+button:hover, .player-inner button:hover, .pbtn:hover, .theme-toggle:hover {
+  background-color: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+button.primary, .player-inner button.primary {
+  background-color: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+button.primary:hover { box-shadow: 0 0 0 0.1875rem var(--accent-glow); }
+.equation-close, .equation-close:hover { background: none; border: none; }
+.theme-toggle { border-radius: var(--radius); }
+.kbd-hint kbd { background: var(--control); border-radius: var(--radius); }
+
+/* drawings */
+.piano-roll, .piano-roll canvas, #matrixCanvas, .thumb { border-radius: var(--radius); }
+.legend-swatch, .equation-legend-swatch { border-radius: 2px; }
+
+/* inside the website: the panels line up with the text of the page */
+html.embedded .layout, html.embedded .tracks-wrap, html.embedded .player-inner {
+  padding-left: 1px;
+  padding-right: 1px;
+}
+html.embedded .layout { padding-top: 0; }
+
+.track-row { border-radius: var(--radius); }
+
+/* score and matrix move below each other when the column is too narrow for both */
+.main-flex, .score-panel > div { flex-wrap: wrap; column-gap: 24px; row-gap: 16px; }
+.main-flex > .matrix-divider, .score-panel > div > .matrix-divider { display: none; }
+.main-flex:not(.ms-flex) > .main-matrix { flex: 1 0 auto; min-width: min(420px, 100%); }
+.main-matrix .legend { width: 0; min-width: 100%; }
+.score-panel > div > div:first-child { flex: 1 0 460px !important; }
+.pf-flex { flex-wrap: wrap; }
+.pf-flex > .main-matrix { flex: 1 1 420px; min-width: min(420px, 100%); }

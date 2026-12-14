@@ -222,3 +222,10 @@ results/
 
 # External repositories cloned for local use (not part of this repository)
 external/
+
+# Benchmark clone and data used by the hackathon notebook
+hackathon/matchmaker_benchmark/
+hackathon/data/
+
+# Source score of the demo melody (not part of the repository)
+docs/ch2_demos/cielito_lindo.*

@@ -12,10 +12,11 @@ This tutorial builds on the materials of the workshop held at the Music Encoding
 
 | Session | Notebook |
 | --- | --- |
-| Offline alignment (Audio) | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/CarlosCancino-Chacon/lamir2026_alignment_tutorial/blob/main/offline_alignment/MEC2026_audio_audio_alignment.ipynb) |
-| Offline alignment (Symbolic) | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/1VXFXAMNoNLjoTluN_tlIoz-oYbeI-Xvi?usp=sharing) |
-| Online alignment (Audio) | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/CarlosCancino-Chacon/lamir2026_alignment_tutorial/blob/main/online_alignment/online_alignment_audio.ipynb) |
-| Online alignment (Symbolic) | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/CarlosCancino-Chacon/lamir2026_alignment_tutorial/blob/main/online_alignment/online_alignment_symbolic.ipynb) |
+| Offline alignment (Symbolic and Audio) | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/CarlosCancino-Chacon/lamir2026_alignment_tutorial/blob/main/offline_alignment/offline_alignment.ipynb) |
+| Dynamic Time Warping tutorial *(optional)* | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/CarlosCancino-Chacon/lamir2026_alignment_tutorial/blob/main/offline_alignment/dtw_tutorial.ipynb) |
+| Real-time alignment (Audio and MIDI) | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/CarlosCancino-Chacon/lamir2026_alignment_tutorial/blob/main/online_alignment/real_time_alignment.ipynb) |
+| Evaluating real-time alignment *(optional)* | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/CarlosCancino-Chacon/lamir2026_alignment_tutorial/blob/main/online_alignment/alignment_metrics.ipynb) |
+| Hackathon (submit to the Matchmaker Benchmark) | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/CarlosCancino-Chacon/lamir2026_alignment_tutorial/blob/main/hackathon/benchmark_submission.ipynb) |
 
 ## Abstract
 

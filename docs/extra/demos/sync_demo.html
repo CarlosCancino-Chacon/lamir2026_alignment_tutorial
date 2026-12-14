@@ -31,7 +31,7 @@
     --text: #ced6dd;
     --text-muted: #9ca4af;
     --accent: #3fb1c5;
-    --accent-glow: rgba(63,177,197,0.3);
+    --accent-glow: rgba(82,143,228,0.3);
     --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
     --row-h: 72px;
     --label-w: 140px;
@@ -44,7 +44,7 @@
     --text: #222832;
     --text-muted: #48566b;
     --accent: #0a7d91;
-    --accent-glow: rgba(10,125,145,0.2);
+    --accent-glow: rgba(23,109,232,0.2);
   }
 
   * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -321,13 +321,14 @@
   html.embedded header, html.embedded .theme-toggle { display: none !important; }
   html.embedded body { min-height: 0 !important; }
 </style>
+<link rel="stylesheet" href="book-theme.css">
 </head>
 <body>
 
 <button class="theme-toggle" id="themeToggle"></button>
 
 <header>
-  <a href="../ch1_intro/intro_alignment.html" style="display:inline-block;margin-bottom:10px;font-size:0.75rem;color:var(--text-muted);text-decoration:none;letter-spacing:0.5px;">← Introduction to Alignment</a>
+  <a href="../ch1_intro/intro_alignment.html" target="_top" style="display:inline-block;margin-bottom:10px;font-size:0.75rem;color:var(--text-muted);text-decoration:none;letter-spacing:0.5px;">← Introduction to Alignment</a>
   <h1>Performance Comparison</h1>
   <p>Waveform viewer — select a track, then press Play</p>
 </header>
@@ -409,7 +410,7 @@ function isLight() {
 function C() {
   const l = isLight();
   return {
-    surface: l ? '#f3f4f5' : '#222832',
+    surface: l ? '#ffffff' : '#222832',
     border:  l ? '#d1d5da' : '#48566b',
     text:    l ? '#222832' : '#ced6dd',
     muted:   l ? '#48566b' : '#9ca4af',
@@ -804,7 +805,7 @@ function drawAxis() {
   ctx.fillStyle = colors.border;
   ctx.fillRect(0, h - 1, w, 1);
 
-  ctx.font         = '9px -apple-system, Helvetica, Arial, sans-serif';
+  ctx.font         = '9px system-ui, sans-serif';
   ctx.textBaseline = 'alphabetic';
 
   for (let t = 0; t <= maxDur + 0.01; t += interval) {
@@ -921,7 +922,7 @@ function drawTempoPlot(highlightIdx = -1) {
   // ── Grid lines & y-axis labels ─────────────────────────────────────────────
   const span = bpmRange.max - bpmRange.min;
   const step = span <= 60 ? 5 : span <= 120 ? 10 : 20;
-  ctx.font         = '9px -apple-system, Helvetica, Arial, sans-serif';
+  ctx.font         = '9px system-ui, sans-serif';
   ctx.textBaseline = 'middle';
   ctx.textAlign    = 'right';
 
@@ -990,7 +991,7 @@ function drawBeatAxis() {
 
   ctx.fillStyle = colors.border;
   ctx.fillRect(0, 0, w, 1);
-  ctx.font         = '9px -apple-system, Helvetica, Arial, sans-serif';
+  ctx.font         = '9px system-ui, sans-serif';
   ctx.textBaseline = 'hanging';
 
   for (let b = 0; b <= maxBeat + 0.01; b += interval) {

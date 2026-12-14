@@ -11,16 +11,24 @@ dependencies:
   - pip
   - fluidsynth   # used by Matchmaker to render the score as audio
   - portaudio    # needed to build pyaudio
+  - pytorch      # from conda-forge: the PyPI wheels bundle their own OpenMP, which crashes FluidSynth
+  - numpy<2.5    # numba does not support 2.5 yet
+  - ffmpeg       # used by yt-dlp (YouTube option of the offline notebook)
   - pip:
-    # versions pinned to the ones of the Matchmaker benchmark; newer ones crash Matchmaker (segfault on macOS)
-    - numpy==1.26.4
-    - scipy==1.14.1
-    - librosa==0.10.2
-    - torch==2.4.1
-    - partitura==1.9.0
-    - pymatchmaker==0.5.2
+    - scipy
+    - librosa
+    - partitura
+    - pymatchmaker==0.5.2   # the version of the Matchmaker benchmark
     - parangonar
     - fastdtw
+    # synctoolbox from GitHub: the PyPI release (1.4.2) does not include feature.visualization
+    - synctoolbox @ git+https://github.com/groupmm/synctoolbox.git
+    - libtsm
+    - libsoni
+    - yt-dlp
+    # needed to run the Matchmaker benchmark (hackathon/)
+    - pydantic-settings
+    - tabulate
     - jupyterlab
     - ipywidgets
     - -r docs/requirements.txt

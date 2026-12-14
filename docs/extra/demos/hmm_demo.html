@@ -25,14 +25,14 @@
   :root {
     --bg: #14181e; --surface: #222832; --border: #48566b;
     --text: #ced6dd; --text-muted: #9ca4af;
-    --accent: #3fb1c5; --accent-glow: rgba(63,177,197,0.3);
+    --accent: #3fb1c5; --accent-glow: rgba(82,143,228,0.3);
     --note-a: #ff6b8a; --note-b: #4ecdc4; --fwd: #ffa94d; --prev-alpha: #60a5fa;
     --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
   }
   html[data-theme="light"] {
     --bg: #ffffff; --surface: #f3f4f5; --border: #d1d5da;
     --text: #222832; --text-muted: #48566b;
-    --accent: #0a7d91; --accent-glow: rgba(10,125,145,0.2);
+    --accent: #0a7d91; --accent-glow: rgba(23,109,232,0.2);
     --note-a: #e0405f; --note-b: #1a9e96; --fwd: #c05c00; --prev-alpha: #2563eb;
   }
   * { margin:0; padding:0; box-sizing:border-box; }
@@ -175,19 +175,20 @@
   html.embedded header, html.embedded .theme-toggle { display: none !important; }
   html.embedded body { min-height: 0 !important; }
 </style>
+<link rel="stylesheet" href="book-theme.css">
 <script>
   MathJax = {
     tex: { packages: {'[+]': ['html']}, inlineMath: [['$','$']] },
     startup: { typeset: false }
   };
 </script>
-<script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" defer></script>
+<script src="tex-svg-full.js" defer></script>
 </head>
 <body>
 <button class="theme-toggle" id="themeToggle"></button>
 
 <header>
-  <a href="../ch1_intro/intro_alignment.html" style="display:inline-block;margin-bottom:10px;font-size:0.75rem;color:var(--text-muted);text-decoration:none;letter-spacing:0.5px;">← Introduction to Alignment</a>
+  <a href="../ch1_intro/intro_alignment.html" target="_top" style="display:inline-block;margin-bottom:10px;font-size:0.75rem;color:var(--text-muted);text-decoration:none;letter-spacing:0.5px;">← Introduction to Alignment</a>
   <h1>Online Music Alignment with Hidden Markov Models</h1>
 </header>
 
@@ -212,7 +213,7 @@
       <div class="ctl-div"></div>
       <div class="ctl">
         <span>T (steps)</span>
-        <input type="number" id="tInput" min="1" max="15" value="12" step="1"
+        <input type="number" id="tInput" min="1" max="24" value="17" step="1"
                style="width:44px; text-align:center; padding:2px 4px;">
       </div>
     </div>
@@ -374,24 +375,20 @@
 <script>
 const NOTE_NAMES = ['C','D','E','F','G','A','B',"C'"];
 const NUM_PITCHES = NOTE_NAMES.length;
-const PR_CELL = 32;
+const PR_CELL = 24;
 const EM_W    = 32;
 const EM_H    = 32;
 const TR_CELL = 32;
 
-let seqScore = [2, 2, 3, 4, 4, 3, 2, 1, 0, 0];   // 10 fixed states (E E F G G F E D C C)
+// First phrase of Cielito lindo (Q. Mendoza y Cortés): C' C' A B G, three times, then F D
+let seqScore = [7, 7, 5, 6, 4, 7, 7, 5, 6, 4, 7, 7, 5, 6, 4, 3, 1];   // one state per note
 
 // ── Performance presets ───────────────────────────────────────────────────
-// Score notes for reference: E E F G G F E D C C  (indices 2 2 3 4 4 3 2 1 0 0)
 const PERF_PRESETS = {
-  // Mixed: some deletions (no repeated E at start) + some extra notes at end
-  mixed:      [2, 3, 4, 4, 3, 2, 1, 0, 0, 1, 2, 2],
-  // Perfect: identical to score
-  perfect:    [2, 2, 3, 4, 4, 3, 2, 1, 0, 0],
-  // Deletions: consecutive repeated notes removed  (E F G F E D C → T=7)
-  deletions:  [2, 3, 4, 3, 2, 1, 0],
-  // Insertions: ornamental A (index 5) added between G and F; notes elongated (T=15)
-  insertions: [2, 2, 3, 3, 4, 5, 4, 4, 3, 3, 2, 2, 1, 0, 0],
+  mixed:      [7, 5, 6, 4, 7, 7, 5, 5, 6, 4, 7, 5, 5, 4, 4, 3, 1],
+  perfect:    [7, 7, 5, 6, 4, 7, 7, 5, 6, 4, 7, 7, 5, 6, 4, 3, 1],
+  deletions:  [7, 5, 6, 4, 7, 5, 6, 4, 7, 5, 6, 4, 3, 1],
+  insertions: [7, 7, 7, 5, 6, 4, 4, 7, 7, 5, 5, 6, 4, 7, 7, 5, 6, 6, 4, 3, 1],
 };
 
 let seqPerf = [...PERF_PRESETS.mixed];   // default performance
@@ -418,11 +415,11 @@ const playSpeedMs = () => parseInt(document.getElementById('speedSlider').value)
 function getColors() {
   const L = document.documentElement.getAttribute('data-theme') === 'light';
   return {
-    surface:   L ? '#f3f4f5'               : '#222832',
+    surface:   L ? '#ffffff'               : '#222832',
     border:    L ? '#d1d5da'               : '#48566b',
     muted:     L ? '#48566b'               : '#9ca4af',
     text:      L ? '#222832'               : '#ced6dd',
-    accent:    L ? '#0a7d91'               : '#3fb1c5',
+    accent:    L ? '#176de8'               : '#528fe4',
     noteA:     L ? '#e0405f'               : '#ff6b8a',
     noteADim:  L ? 'rgba(224,64,95,0.15)'  : 'rgba(255,107,138,0.15)',
     noteB:     L ? '#1a9e96'               : '#4ecdc4',
@@ -518,7 +515,7 @@ function drawPianoRoll(id, seq, color, dimColor, hlSet, cmpIdx) {
   for (let p=0; p<NUM_PITCHES; p++) {
     const y = oy+(NUM_PITCHES-1-p)*PR_CELL;
     if (p%2===0) { ctx.fillStyle=C.rowStripe; ctx.fillRect(ox,y,n*PR_CELL,PR_CELL); }
-    ctx.fillStyle=C.muted; ctx.font='10px -apple-system, Helvetica, Arial, sans-serif';
+    ctx.fillStyle=C.muted; ctx.font='10px system-ui, sans-serif';
     ctx.textAlign='right'; ctx.textBaseline='middle';
     ctx.fillText(NOTE_NAMES[p], ox-6, y+PR_CELL/2);
   }
@@ -539,7 +536,7 @@ function drawPianoRoll(id, seq, color, dimColor, hlSet, cmpIdx) {
     }
     if (cmp) { ctx.strokeStyle=C.cmpStroke; ctx.lineWidth=2; ctx.beginPath(); ctx.roundRect(x+1,y+1,PR_CELL-2,PR_CELL-2,r); ctx.stroke(); }
   }
-  ctx.fillStyle=C.muted; ctx.font='9px -apple-system, Helvetica, Arial, sans-serif'; ctx.textAlign='center';
+  ctx.fillStyle=C.muted; ctx.font='9px system-ui, sans-serif'; ctx.textAlign='center';
   for (let s=0; s<n; s++) ctx.fillText(s, ox+s*PR_CELL+PR_CELL/2, h-6);
 }
 
@@ -618,14 +615,14 @@ function drawInitProbStrip(pi) {
   ctx.beginPath(); ctx.moveTo(ox, baseline); ctx.lineTo(ox + n * cellW, baseline); ctx.stroke();
 
   // Mode label at far right of gutter
-  ctx.font = '8px -apple-system, Helvetica, Arial, sans-serif';
+  ctx.font = '8px system-ui, sans-serif';
   ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
   ctx.fillStyle = uniform ? C.muted : ac;
   ctx.fillText(uniform ? 'uniform' : `${selectedInitStates.size} selected`, ox - 4, baseline);
 
   // Rotated axis label
   ctx.save();
-  ctx.font = '9px -apple-system, Helvetica, Arial, sans-serif';
+  ctx.font = '9px system-ui, sans-serif';
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillStyle = ac;
   ctx.translate(12, h / 2);
@@ -693,13 +690,13 @@ function drawAlphaPrevStrip(alpha) {
   ctx.setLineDash([]); ctx.globalAlpha = 1;
 
   // Gutter: step index
-  ctx.font = '8px -apple-system, Helvetica, Arial, sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+  ctx.font = '8px system-ui, sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
   ctx.fillStyle = fc;
   ctx.fillText(`t=${animStep - 1}`, ox - 4, baseline);
 
   // Rotated axis label
   ctx.save();
-  ctx.font = '9px -apple-system, Helvetica, Arial, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = '9px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillStyle = fc;
   ctx.translate(12, h / 2); ctx.rotate(-Math.PI / 2);
   ctx.fillText('α[t-1,j]', 0, 0);
@@ -758,7 +755,7 @@ function drawTransitionArrows(A, srcState = selectedState) {
   // ── No source state: draw nodes-only layout (state space, no arrows) ───
   if (srcState === null) {
     ctx.save();
-    ctx.font = '9px -apple-system, Helvetica, Arial, sans-serif';
+    ctx.font = '9px system-ui, sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = C.noteB;
     ctx.translate(14, h / 2); ctx.rotate(-Math.PI / 2);
@@ -866,7 +863,7 @@ function drawTransitionArrows(A, srcState = selectedState) {
 
   // Left-side label (rotated in the gutter, same pattern as axis labels)
   ctx.save();
-  ctx.font = '9px -apple-system, Helvetica, Arial, sans-serif';
+  ctx.font = '9px system-ui, sans-serif';
   ctx.textAlign    = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle    = nb;
@@ -947,7 +944,7 @@ function drawBarPlot(B) {
 
   // Label
   ctx.fillStyle = isInit ? C.muted : C.muted;
-  ctx.font = '9px -apple-system, Helvetica, Arial, sans-serif';
+  ctx.font = '9px system-ui, sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   ctx.fillText(
@@ -996,7 +993,7 @@ function drawEmissionMatrix(B) {
       ctx.fillStyle=`rgb(${Math.round(lr+(hr-lr)*t)},${Math.round(lg+(hg-lg)*t)},${Math.round(lb+(hb-lb)*t)})`;
       ctx.fillRect(x+1,y+1,EM_W-2,EM_H-2);
       ctx.fillStyle=C.cellText;
-      ctx.font='7px -apple-system, Helvetica, Arial, sans-serif';
+      ctx.font='7px system-ui, sans-serif';
       ctx.textAlign='center'; ctx.textBaseline='middle';
       ctx.fillText(B[j][p].toFixed(2), x+EM_W/2, y+EM_H/2);
     }
@@ -1022,7 +1019,7 @@ function drawEmissionMatrix(B) {
   for (let p=0; p<=NUM_PITCHES; p++) { ctx.beginPath(); ctx.moveTo(ox,oy+p*EM_H); ctx.lineTo(ox+n*EM_W,oy+p*EM_H); ctx.stroke(); }
 
   // Pitch labels (y-axis tick labels)
-  ctx.fillStyle=C.muted; ctx.font='10px -apple-system, Helvetica, Arial, sans-serif';
+  ctx.fillStyle=C.muted; ctx.font='10px system-ui, sans-serif';
   ctx.textAlign='right'; ctx.textBaseline='middle';
   for (let p=0; p<NUM_PITCHES; p++) ctx.fillText(NOTE_NAMES[p], ox-6, oy+(NUM_PITCHES-1-p)*EM_H+EM_H/2);
 
@@ -1030,13 +1027,13 @@ function drawEmissionMatrix(B) {
   ctx.save();
   ctx.translate(12, oy + NUM_PITCHES*EM_H/2);
   ctx.rotate(-Math.PI/2);
-  ctx.font='9px -apple-system, Helvetica, Arial, sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.font='9px system-ui, sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
   ctx.fillStyle=C.noteA;
   ctx.fillText('Pitch (p) ↑', 0, 0);
   ctx.restore();
 
   // X-axis state index labels
-  ctx.font='9px -apple-system, Helvetica, Arial, sans-serif'; ctx.textAlign='center'; ctx.textBaseline='top';
+  ctx.font='9px system-ui, sans-serif'; ctx.textAlign='center'; ctx.textBaseline='top';
   ctx.fillStyle=C.muted;
   for (let j=0; j<n; j++) ctx.fillText(j, ox+j*EM_W+EM_W/2, oy+NUM_PITCHES*EM_H+4);
 
@@ -1086,7 +1083,7 @@ function drawTransitionMatrix(A) {
     ctx.fillStyle=`rgb(${Math.round(lr+(hr-lr)*t)},${Math.round(lg+(hg-lg)*t)},${Math.round(lb+(hb-lb)*t)})`;
     ctx.fillRect(x+1,y+1,TR_CELL-2,TR_CELL-2);
     if (A[i][j]>0.005) {
-      ctx.fillStyle=C.cellText; ctx.font='8px -apple-system, Helvetica, Arial, sans-serif';
+      ctx.fillStyle=C.cellText; ctx.font='8px system-ui, sans-serif';
       ctx.textAlign='center'; ctx.textBaseline='middle';
       ctx.fillText(A[i][j].toFixed(2), x+TR_CELL/2, y+TR_CELL/2);
     }
@@ -1098,7 +1095,7 @@ function drawTransitionMatrix(A) {
   for (let i=0; i<=n; i++) { ctx.beginPath(); ctx.moveTo(ox,oy+i*TR_CELL); ctx.lineTo(ox+n*TR_CELL,oy+i*TR_CELL); ctx.stroke(); }
 
   // Row index labels (y-axis ticks)
-  ctx.fillStyle=C.muted; ctx.font='9px -apple-system, Helvetica, Arial, sans-serif';
+  ctx.fillStyle=C.muted; ctx.font='9px system-ui, sans-serif';
   ctx.textAlign='right'; ctx.textBaseline='middle';
   for (let i=0; i<n; i++) ctx.fillText(i, ox-6, oy+i*TR_CELL+TR_CELL/2);
 
@@ -1114,7 +1111,7 @@ function drawTransitionMatrix(A) {
   ctx.save();
   ctx.translate(12, oy + n*TR_CELL/2);
   ctx.rotate(-Math.PI/2);
-  ctx.font='9px -apple-system, Helvetica, Arial, sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.font='9px system-ui, sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
   ctx.fillStyle=C.noteB;
   ctx.fillText('Current state (i) →', 0, 0);
   ctx.restore();
@@ -1217,7 +1214,7 @@ function drawAlphaStrip(alpha, isPartial = false) {
   }
 
   // Gutter label
-  ctx.font = '8px -apple-system, Helvetica, Arial, sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+  ctx.font = '8px system-ui, sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
   ctx.fillStyle = fc;
   if (isPartial) {
     const iLabel = sweepState !== null ? `i=${sweepState}` : '…';
@@ -1230,7 +1227,7 @@ function drawAlphaStrip(alpha, isPartial = false) {
 
   // Rotated axis label
   ctx.save();
-  ctx.font = '9px -apple-system, Helvetica, Arial, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = '9px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillStyle = fc;
   ctx.translate(12, h / 2); ctx.rotate(-Math.PI / 2);
   ctx.fillText(isPartial ? '∑ᵢ α·p(j|i)' : (animStep < 0 ? 'α[0,j]=π·B' : 'α[t,j]'), 0, 0);
@@ -1317,7 +1314,7 @@ function drawPropagationArrows(A, alphaPrev) {
 
   // Rotated label
   ctx.save();
-  ctx.font = '9px -apple-system, Helvetica, Arial, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = '9px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillStyle = nb;
   ctx.translate(14, h / 2); ctx.rotate(-Math.PI / 2);
   ctx.fillText('propagation', 0, 0);
@@ -1445,7 +1442,7 @@ function drawForwardMatrix() {
         // ── Cell value ──
         if (alpha[j] > 0.005) {
           ctx.fillStyle = C.cellText;
-          ctx.font = '7px -apple-system, Helvetica, Arial, sans-serif';
+          ctx.font = '7px system-ui, sans-serif';
           ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
           ctx.fillText(alpha[j].toFixed(2), x + cellW / 2, ry + cellH / 2);
         }
@@ -1537,7 +1534,7 @@ function drawForwardMatrix() {
   }
 
   // ── 4. Y-axis labels ─────────────────────────────────────────────────────
-  ctx.font = '9px -apple-system, Helvetica, Arial, sans-serif';
+  ctx.font = '9px system-ui, sans-serif';
   ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
   for (let t = 0; t < T; t++) {
     const isPartialLbl  = t === animStep && sweepPartialAlpha !== null;
@@ -1549,7 +1546,7 @@ function drawForwardMatrix() {
   ctx.globalAlpha = 1;
 
   ctx.save();
-  ctx.font = '9px -apple-system, Helvetica, Arial, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = '9px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillStyle = C.noteA;
   ctx.translate(12, TOP_PAD + T * cellH / 2);
   ctx.rotate(-Math.PI / 2);
@@ -1557,7 +1554,7 @@ function drawForwardMatrix() {
   ctx.restore();
 
   // ── 5. X-axis labels ─────────────────────────────────────────────────────
-  ctx.font = '9px -apple-system, Helvetica, Arial, sans-serif';
+  ctx.font = '9px system-ui, sans-serif';
   ctx.textAlign = 'center'; ctx.textBaseline = 'top';
   ctx.fillStyle = C.muted;
   for (let j = 0; j < n; j++)
@@ -1853,7 +1850,7 @@ function resetAnim() {
 // Resize the performance sequence to newT timesteps (1–15).
 // Existing notes are kept; new steps get a small random walk from the last pitch.
 function setT(newT) {
-  newT = Math.max(1, Math.min(15, Math.round(newT)));
+  newT = Math.max(1, Math.min(24, Math.round(newT)));
   if (newT === seqPerf.length) return;
   stopPlay(); cancelSweep();
   animStep = -1; fwdMatrix = [];

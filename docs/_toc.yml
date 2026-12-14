@@ -13,7 +13,11 @@ parts:
     chapters:
     - file: ch2_demos/sync_demo
     - file: ch2_demos/dtw_demo
+    - file: ch2_demos/mrmsdtw_demo
+    - file: ch2_demos/oltw_dixon_demo
+    - file: ch2_demos/oltw_demo
     - file: ch2_demos/hmm_demo
+    - file: ch2_demos/particle_demo
 
   - caption: 'Hands on'
     chapters:

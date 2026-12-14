@@ -1,0 +1,1175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<script>
+  (function(){
+    // Follow the theme of the book when embedded in it; otherwise use the stored/system preference.
+    let t = null;
+    try {
+      if (window.parent !== window) {
+        t = window.parent.document.documentElement.dataset.theme;
+        document.documentElement.classList.add('embedded');
+      }
+    } catch (e) {}
+    if (t !== 'light' && t !== 'dark') t = localStorage.getItem('theme');
+    if (t !== 'light' && t !== 'dark') {
+      t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+    document.documentElement.setAttribute('data-theme', t);
+  })();
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>On-Line Time Warping (Dixon)</title>
+<script>
+  MathJax = {
+    tex: { packages: {'[+]': ['html']}, inlineMath: [['$','$']] },
+    startup: { typeset: false }
+  };
+</script>
+<script src="tex-svg-full.js" defer></script>
+<style>
+  :root {
+    --bg: #14181e;
+    --surface: #222832;
+    --border: #48566b;
+    --text: #ced6dd;
+    --text-muted: #9ca4af;
+    --accent: #3fb1c5;
+    --accent-glow: rgba(82,143,228,0.3);
+    --note-a: #ff6b8a;
+    --note-b: #4ecdc4;
+    --path: #ffd93d;
+    --cell-low: #1a2332;
+    --cell-high: #4a1942;
+    --error: #ff4d6a;
+    --pred-diag:  #ffbe76;
+    --pred-vert:  #6ab04c;
+    --pred-horiz: #74b9ff;
+    --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+  }
+
+  html[data-theme="light"] {
+    --bg: #ffffff;
+    --surface: #f3f4f5;
+    --border: #d1d5da;
+    --text: #222832;
+    --text-muted: #48566b;
+    --accent: #0a7d91;
+    --accent-glow: rgba(23,109,232,0.2);
+    --note-a: #e0405f;
+    --note-b: #1a9e96;
+    --path: #b07d00;
+    --cell-low: #d2e4f8;
+    --cell-high: #f0cce8;
+    --error: #d63050;
+    --pred-diag:  #e0900a;
+    --pred-vert:  #4a8a2a;
+    --pred-horiz: #2978d4;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  header {
+    text-align: center;
+    padding: 28px 20px 12px;
+    position: relative;
+  }
+
+  header h1 {
+    font-size: 1.5rem;
+    font-weight: 600;
+    letter-spacing: -0.5px;
+    color: var(--accent);
+  }
+
+  header p {
+    color: var(--text-muted);
+    font-size: 0.8rem;
+    margin-top: 6px;
+  }
+
+  .layout {
+    display: grid;
+    grid-template-columns: 1fr;
+    grid-template-rows: auto auto auto auto auto;
+    gap: 16px;
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 20px;
+    align-items: start;
+  }
+
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    overflow: hidden;
+  }
+
+  .panel-title {
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: var(--text-muted);
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .panel-title .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    display: inline-block;
+    flex-shrink: 0;
+  }
+
+  .dot-a    { background: var(--note-a); }
+  .dot-b    { background: var(--note-b); }
+  .dot-path { background: var(--path); }
+
+  /* ── Panel grid rows ── */
+  .perf-panel     { grid-column: 1; grid-row: 1; }
+  .main-panel     { grid-column: 1; grid-row: 2; }
+  .equation-panel { grid-column: 1; grid-row: 3; display: none; }
+  .controls-panel { grid-column: 1; grid-row: 4; }
+  .settings-panel { grid-column: 1; grid-row: 5; }
+
+  /* ── Score + Cost Matrix side-by-side ── */
+  .main-flex {
+    display: flex;
+    gap: 0;
+    align-items: flex-start;
+  }
+
+  .main-score {
+    flex-shrink: 0;
+  }
+
+  .main-matrix {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .matrix-divider {
+    width: 1px;
+    background: var(--border);
+    align-self: stretch;
+    margin: 0 16px;
+    flex-shrink: 0;
+    min-height: 40px;
+  }
+
+  /* ── Performance panel header controls ── */
+  .perf-header-controls {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  /* ── T input ── */
+  .t-num-input {
+    width: 48px;
+    background: var(--border);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 5px 8px;
+    font-family: var(--font);
+    font-size: 0.75rem;
+    text-align: center;
+    outline: none;
+    transition: border-color 0.15s;
+    -moz-appearance: textfield;
+  }
+  .t-num-input::-webkit-inner-spin-button,
+  .t-num-input::-webkit-outer-spin-button { -webkit-appearance: none; }
+  .t-num-input:focus { border-color: var(--accent); }
+
+  .piano-roll {
+    position: relative;
+    cursor: pointer;
+    border-radius: 6px;
+    overflow: hidden;
+  }
+
+  .piano-roll canvas {
+    display: block;
+    width: 100%;
+    border-radius: 6px;
+  }
+
+  #matrixCanvas {
+    display: block;
+    border-radius: 6px;
+  }
+
+  .controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  button {
+    background: var(--border);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 18px;
+    font-family: var(--font);
+    font-size: 0.8rem;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  button:hover {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+
+  button:active {
+    transform: scale(0.97);
+  }
+
+  button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    padding: 8px 28px;
+  }
+
+  button.primary:hover {
+    box-shadow: 0 0 20px var(--accent-glow);
+  }
+
+  .speed-control {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+  }
+
+  .speed-control input[type="range"] {
+    width: 100px;
+    accent-color: var(--accent);
+  }
+
+  .design-control {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+  }
+
+  .design-control select {
+    background: var(--border);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-family: var(--font);
+    font-size: 0.75rem;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    outline: none;
+    appearance: none;
+    -webkit-appearance: none;
+    padding-right: 24px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%238b8fa3'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 8px center;
+  }
+
+  .design-control select:focus {
+    border-color: var(--accent);
+  }
+
+  .controls-divider {
+    width: 1px;
+    height: 24px;
+    background: var(--border);
+    flex-shrink: 0;
+  }
+
+  .weights-control {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+  }
+
+  .weight-field {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .weight-field label {
+    font-size: 0.65rem;
+    letter-spacing: 0.5px;
+    color: var(--text-muted);
+    white-space: nowrap;
+    font-family: var(--font);
+  }
+
+  .weight-field input[type="number"] {
+    width: 52px;
+    background: var(--border);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 5px 8px;
+    font-family: var(--font);
+    font-size: 0.75rem;
+    text-align: center;
+    outline: none;
+    transition: border-color 0.15s;
+    -moz-appearance: textfield;
+  }
+
+  .weight-field input[type="number"]::-webkit-inner-spin-button,
+  .weight-field input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; }
+
+  .weight-field input[type="number"]:focus {
+    border-color: var(--accent);
+  }
+
+  .weight-field input[type="number"].invalid {
+    border-color: var(--error) !important;
+    background: rgba(255, 77, 106, 0.12);
+  }
+
+  .weights-warning {
+    flex-basis: 100%;
+    text-align: center;
+    font-size: 0.7rem;
+    color: var(--error);
+    display: none;
+    margin-top: 2px;
+  }
+
+  .weights-warning.visible {
+    display: block;
+  }
+
+  .status {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    min-width: 200px;
+    text-align: center;
+  }
+
+  .legend {
+    display: flex;
+    gap: 16px;
+    justify-content: center;
+    margin-top: 8px;
+    font-size: 0.7rem;
+    color: var(--text-muted);
+    flex-wrap: wrap;
+  }
+
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .legend-swatch {
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    flex-shrink: 0;
+  }
+
+  .theme-toggle {
+    position: fixed;
+    top: 14px;
+    right: 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    border-radius: 20px;
+    padding: 5px 12px;
+    font-family: var(--font);
+    font-size: 0.7rem;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    letter-spacing: 0.5px;
+    z-index: 100;
+  }
+
+  .theme-toggle:hover {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+
+  .equation-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+
+  .equation-close {
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    font-size: 1rem;
+    cursor: pointer;
+    padding: 0 4px;
+    line-height: 1;
+    transition: color 0.15s;
+  }
+  .equation-close:hover { color: var(--text); background: none; }
+
+  .equation-content {
+    font-size: 1rem;
+    overflow-x: auto;
+    padding: 4px 0;
+  }
+
+  .equation-legend {
+    display: flex;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-top: 12px;
+    font-size: 0.7rem;
+    color: var(--text-muted);
+  }
+
+  .equation-legend-item {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .equation-legend-swatch {
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    flex-shrink: 0;
+  }
+
+  @media (max-width: 700px) {
+    header h1 { font-size: 1.2rem; }
+    .main-flex { flex-direction: column; }
+    .matrix-divider { width: auto; height: 1px; margin: 12px 0; align-self: stretch; }
+    .perf-header-controls { margin-left: 0; }
+  }
+
+  /* embedded in the book: the book provides the title, theme switch and navigation */
+  html.embedded header, html.embedded .theme-toggle { display: none !important; }
+  html.embedded body { min-height: 0 !important; }
+
+  /* multiscale view */
+  .seq-label { font-size: 0.7rem; color: var(--text-muted); margin: 8px 0 4px; }
+  .perf-panel canvas { display: block; max-width: 100%; cursor: pointer; }
+  .stage-title { font-size: 0.95rem; font-weight: 600; color: var(--accent); }
+  .stage-text { font-size: 0.8rem; min-height: 2.6em; margin: 4px 0 14px; }
+  .ms-flex { display: flex; flex-wrap: wrap; align-items: flex-start; }
+  .ms-flex .main-matrix { flex: 1 1 400px; }
+  .pyramid { min-width: 140px; }
+  .thumb { display: block; border: 2px solid transparent; border-radius: 4px; cursor: pointer; }
+  .thumb.current { border-color: var(--accent); }
+  #matrixCanvas { max-width: 100%; height: auto !important; cursor: pointer; }
+</style>
+<link rel="stylesheet" href="book-theme.css">
+</head>
+<body>
+<button class="theme-toggle" id="themeToggle"></button>
+
+<header>
+  <a href="../ch1_intro/intro_alignment.html" target="_top" style="display:inline-block;margin-bottom:10px;font-size:0.75rem;color:var(--text-muted);text-decoration:none;letter-spacing:0.5px;">← Introduction to Alignment</a>
+  <h1>Online Music Alignment with On-Line Time Warping (Dixon)</h1>
+</header>
+
+<div class="layout">
+
+  <div class="panel perf-panel">
+    <div class="panel-title">
+      <span class="dot dot-a"></span> Performance
+      <div class="perf-header-controls">
+        <div class="design-control">
+          <span>Pattern</span>
+          <select id="perfPreset">
+            <option value="mixed">Mixed</option>
+            <option value="perfect">Perfect</option>
+            <option value="deletions">Deletions</option>
+            <option value="insertions">Insertions</option>
+          </select>
+        </div>
+        <div class="design-control">
+          <span>T =</span>
+          <input type="number" id="tInput" class="t-num-input" value="17" min="1" max="24">
+        </div>
+      </div>
+    </div>
+    <div class="piano-roll"><canvas id="canvasA"></canvas></div>
+    <div class="seq-label">Notes arrive one at a time. Click a piano roll to change a note.</div>
+  </div>
+
+  <div class="panel main-panel">
+    <div class="stage-title" id="stageTitle"></div>
+    <div class="stage-text" id="stageText"></div>
+    <div class="main-flex">
+      <div class="main-score">
+        <div class="panel-title"><span class="dot dot-b"></span> Score</div>
+        <div class="piano-roll"><canvas id="canvasB"></canvas></div>
+      </div>
+      <div class="matrix-divider"></div>
+      <div class="main-matrix">
+        <div class="panel-title"><span class="dot dot-path"></span> Cost matrix, grown by rows and columns</div>
+        <canvas id="matrixCanvas"></canvas>
+        <div class="legend">
+          <div class="legend-item"><div class="legend-swatch" style="background:var(--cell-low)"></div> Low cost</div>
+          <div class="legend-item"><div class="legend-swatch" style="background:var(--cell-high)"></div> High cost</div>
+          <div class="legend-item"><div class="legend-swatch" style="background:var(--accent)"></div> Current row and column</div>
+          <div class="legend-item"><div class="legend-swatch" style="background:#ff9f43"></div> Minimum normalized cost</div>
+          <div class="legend-item"><div class="legend-swatch" style="background:var(--path)"></div> Estimated path</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel equation-panel" id="equationPanel">
+    <div class="equation-header">
+      <div class="panel-title" style="margin-bottom:0"><span class="dot dot-path"></span> Cell Computation</div>
+      <button class="equation-close" id="closeEquation" title="Close">✕</button>
+    </div>
+    <div class="equation-content" id="equationContent"></div>
+    <div class="equation-legend">
+      <div class="equation-legend-item"><div class="equation-legend-swatch" style="background:var(--pred-diag)"></div><span>(t−1, j−1) diagonal</span></div>
+      <div class="equation-legend-item"><div class="equation-legend-swatch" style="background:var(--pred-vert)"></div><span>(t−1, j) same score note</span></div>
+      <div class="equation-legend-item"><div class="equation-legend-swatch" style="background:var(--pred-horiz)"></div><span>(t, j−1) same performed note</span></div>
+    </div>
+  </div>
+
+  <div class="panel controls-panel">
+    <div class="controls">
+      <button id="btnReset">Reset</button>
+      <button id="btnStepBack">&#9664; Step</button>
+      <button id="btnPlay" class="primary">&#9654; Play</button>
+      <button id="btnStepFwd">Step &#9654;</button>
+      <button id="btnSkip">Skip to End</button>
+      <div class="speed-control">
+        <span>Speed</span>
+        <input type="range" id="speedSlider" min="1" max="12" value="3">
+        <span id="speedLabel">3×</span>
+      </div>
+      <div class="status" id="status"></div>
+    </div>
+  </div>
+
+  <div class="panel settings-panel">
+    <div class="controls">
+      <div class="design-control">
+        <span>Local cost</span>
+        <select id="costFnSelect">
+          <option value="absolute">Absolute interval</option>
+          <option value="binary">Binary</option>
+        </select>
+      </div>
+      <div class="controls-divider"></div>
+      <div class="weights-control">
+        <div class="weight-field"><label>Search width c</label><input type="number" id="winInput" value="4" min="1" max="15"></div>
+        <div class="weight-field"><label>MaxRunCount</label><input type="number" id="runInput" value="3" min="1" max="10"></div>
+      </div>
+      <div class="controls-divider"></div>
+      <label class="design-control"><input type="checkbox" id="showFull"> Compare with offline DTW</label>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// On-line time warping as in Matchmaker's OnlineTimeWarpingDixonFrame
+// (Dixon 2005). Here every frame is a single note.
+const NOTE_NAMES = ['C', 'D', 'E', 'F', 'G', 'A', 'B', 'C\''];
+const NUM_PITCHES = NOTE_NAMES.length;
+const CELL = 36;
+const PR_CELL = 22;
+
+// ── Performance presets ────────────────────────────────────────────────────
+const PERF_PRESETS = {
+  mixed:      [7, 5, 6, 4, 7, 7, 5, 5, 6, 4, 7, 5, 5, 4, 4, 3, 1],
+  perfect:    [7, 7, 5, 6, 4, 7, 7, 5, 6, 4, 7, 7, 5, 6, 4, 3, 1],
+  deletions:  [7, 5, 6, 4, 7, 5, 6, 4, 7, 5, 6, 4, 3, 1],
+  insertions: [7, 7, 7, 5, 6, 4, 4, 7, 7, 5, 5, 6, 4, 7, 7, 5, 6, 6, 4, 3, 1],
+};
+
+let currentT  = 17;
+let seqA = PERF_PRESETS.mixed.slice(0, currentT);
+// First phrase of Cielito lindo (Q. Mendoza y Cortés): C' C' A B G, three times, then F D
+let seqB = [7, 7, 5, 6, 4, 7, 7, 5, 6, 4, 7, 7, 5, 6, 4, 3, 1];
+
+// ── Algorithm ──────────────────────────────────────────────────────────────
+// Matchmaker's default is the Euclidean distance, which for pitches is the interval
+function localCost(a, b) {
+  if (document.getElementById('costFnSelect').value === 'binary') return a === b ? 0 : 1;
+  return Math.abs(a - b);
+}
+
+// ── Algorithm ──────────────────────────────────────────────────────────────
+// Cells are addressed as (t, j): performed note t, score note j.
+// Predecessors and weights: diagonal steps count twice.
+const STEPS = [[1, 1, 2], [1, 0, 1], [0, 1, 1]];
+
+let X, Y, params, cells, stages, log, full;
+let nt, nr, runPerf, runScore, best, path;      // state of the follower
+
+const key = (t, j) => `${t},${j}`;
+
+function normalized(t, j) {
+  const cell = cells.get(key(t, j));
+  return cell ? cell.D / (1 + t + j) : null;
+}
+
+function evaluate(t, j) {
+  const d = localCost(X[t], Y[j]);
+  let D = t === 0 && j === 0 ? d : Infinity;
+  for (const [dt, dj, w] of STEPS) {
+    const cell = cells.get(key(t - dt, j - dj));
+    if (cell) D = Math.min(D, cell.D + w * d);
+  }
+  if (D < Infinity) cells.set(key(t, j), { D, stage: stages.length });
+}
+
+// Cheapest cell (normalized) in the current row and column
+function updateBest() {
+  const t = nt - 1, j = nr - 1;
+  let min = normalized(t, j) ?? Infinity;
+  best = { t, j };
+  const check = (a, b) => {
+    const v = normalized(a, b);
+    if (v !== null && v < min) { min = v; best = { t: a, j: b }; }
+  };
+  for (let b = Math.max(0, j - params.win + 1); b <= j; b++) check(t, b);
+  for (let a = Math.max(0, t - params.win + 1); a <= t; a++) check(a, j);
+}
+
+// GetInc: which sequence advances next, and why
+function getInc() {
+  updateBest();
+  const { win, maxRun } = params;
+  if (nr < win || nt < win) return ['both', `Start-up: fewer than c = ${win} notes so far, so advance both.`];
+  if (runScore >= maxRun) return ['perf', `The score advanced ${maxRun} times in a row, so the performance must advance.`];
+  if (runPerf >= maxRun) return ['score', `The performance advanced ${maxRun} times in a row, so the score must advance.`];
+  if (best.t === nt - 1 && best.j === nr - 1) return ['both', 'The cheapest cell is the corner, so advance both.'];
+  if (best.j < nr - 1) return ['perf', 'The cheapest cell is in the current row, so the performance advances.'];
+  return ['score', 'The cheapest cell is in the current column, so the score advances.'];
+}
+
+function snapshot(title, text) {
+  stages.push({ title, text, nt, nr, runPerf, runScore, best: best && { ...best }, path: path.slice() });
+}
+
+function follow() {
+  const M = Y.length;
+  cells = new Map(); stages = []; log = [];
+  nt = nr = runPerf = runScore = 0;
+  best = null; path = [];
+  snapshot('Waiting for the first note', 'The performance arrives one note at a time. Future notes are unknown.');
+  for (let n = 0; n < X.length && nr < M; n++) {
+    if (n === 0) {
+      nt = nr = 1;
+      evaluate(0, 0);
+      best = { t: 0, j: 0 };
+      path = [{ t: 0, j: 0 }];
+      snapshot('Note 0: initialize', 'The first performed note and the first score note give the first cell.');
+    } else {
+      let pending = true;
+      while (nr < M) {
+        const [dirPerf, whyPerf] = getInc();
+        const advancePerf = dirPerf !== 'score';
+        if (advancePerf && !pending) break;
+        if (advancePerf) {
+          nt++;
+          pending = false;
+          for (let j = Math.max(0, nr - params.win); j < nr; j++) evaluate(nt - 1, j);
+          updateBest();
+          snapshot(`Note ${nt - 1}: new row`, `${whyPerf} Take performed note ${nt - 1} and compute a new row.`);
+        }
+        const [dirScore, whyScore] = getInc();
+        const advanceScore = dirScore !== 'perf';
+        if (advanceScore) {
+          nr++;
+          for (let t = Math.max(0, nt - params.win); t < nt; t++) evaluate(t, nr - 1);
+          updateBest();
+          snapshot(`Score note ${nr - 1}: new column`, `${whyScore} Move on to score note ${nr - 1} and compute a new column.`);
+        }
+        updateBest();
+        if (advancePerf && advanceScore) runPerf = runScore = 0;
+        else if (advanceScore) { runScore++; runPerf = 0; }
+        else { runPerf++; runScore = 0; }
+        path.push({ ...best });
+        Object.assign(stages[stages.length - 1], { runPerf, runScore, path: path.slice(), best: { ...best } });
+      }
+      if (nr < M) {
+        snapshot(`Note ${n} processed`, `The next step needs a new performed note. Estimated score position: note ${best.j}.`);
+      }
+    }
+    log.push([nt, nr, best.j, best.t]);
+  }
+  snapshot('Done', nr === M
+    ? `The score has been expanded to its last note, so the follower stops. Estimated position: note ${best.j}.`
+    : `The performance has ended. Estimated score position: note ${best.j}.`);
+}
+
+// Offline DTW with the same step weights, for comparison
+function offlinePath() {
+  const D = [], from = [];
+  X.forEach((x, t) => {
+    D.push([]); from.push([]);
+    Y.forEach((y, j) => {
+      const d = localCost(x, y);
+      let min = t === 0 && j === 0 ? d : Infinity, prev = null;
+      for (const [dt, dj, w] of STEPS) {
+        const a = t - dt, b = j - dj;
+        if (a >= 0 && b >= 0 && D[a][b] + w * d < min) { min = D[a][b] + w * d; prev = [a, b]; }
+      }
+      D[t].push(min); from[t].push(prev);
+    });
+  });
+  const result = [];
+  for (let p = [X.length - 1, Y.length - 1]; p; p = from[p[0]][p[1]]) result.push(p);
+  return result.reverse();
+}
+
+function compute() {
+  const read = (id, fallback) => Math.max(1, parseInt(document.getElementById(id).value) || fallback);
+  params = { win: read('winInput', 4), maxRun: read('runInput', 3) };
+  X = seqA.slice();
+  Y = seqB.slice();
+  full = offlinePath();
+  follow();
+}
+
+// ── Drawing ────────────────────────────────────────────────────────────────
+let step = 0, playing = false, timer = null, selected = null, geometry = null;
+function css(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+function setupCanvas(canvas, w, h) {
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = w * dpr;
+  canvas.height = h * dpr;
+  canvas.style.width = w + 'px';
+  canvas.style.height = h + 'px';
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  return ctx;
+}
+
+function cellColor(c, max) {
+  const rgb = hex => [1, 3, 5].map(k => parseInt(hex.slice(k, k + 2), 16));
+  const lo = rgb(css('--cell-low')), hi = rgb(css('--cell-high'));
+  const a = c / max;
+  return `rgb(${lo.map((v, k) => Math.round(v + (hi[k] - v) * a)).join(',')})`;
+}
+
+function drawPath(ctx, path, x, y, color, width, dash) {
+  if (!path.length) return;
+  ctx.beginPath();
+  ctx.setLineDash(dash || []);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.lineJoin = 'round';
+  path.forEach(([i, j], k) => k ? ctx.lineTo(x(j), y(i)) : ctx.moveTo(x(j), y(i)));
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function getColors() {
+  const light = document.documentElement.getAttribute('data-theme') === 'light';
+  return {
+    surface:       light ? '#ffffff'               : '#222832',
+    border:        light ? '#d1d5da'               : '#48566b',
+    muted:         light ? '#48566b'               : '#9ca4af',
+    accent:        light ? '#176de8'               : '#528fe4',
+    noteA:         light ? '#e0405f'               : '#ff6b8a',
+    noteADim:      light ? 'rgba(224,64,95,0.15)'  : 'rgba(255,107,138,0.15)',
+    noteB:         light ? '#1a9e96'               : '#4ecdc4',
+    noteBDim:      light ? 'rgba(26,158,150,0.15)' : 'rgba(78,205,196,0.15)',
+    path:          light ? '#b07d00'               : '#ffd93d',
+    pathFill:      light ? 'rgba(176,125,0,0.2)'   : 'rgba(255,217,61,0.35)',
+    cellLow:       light ? [210, 228, 248]          : [26, 35, 50],
+    cellHigh:      light ? [240, 175, 220]          : [74, 25, 66],
+    cellEmpty:     light ? 'rgba(0,0,0,0.03)'       : 'rgba(255,255,255,0.02)',
+    cellText:      light ? 'rgba(0,0,0,0.65)'       : 'rgba(255,255,255,0.6)',
+    compareStroke: light ? '#1a1d2e'               : '#ffffff',
+    rowStripe:     light ? 'rgba(0,0,0,0.03)'       : 'rgba(255,255,255,0.02)',
+  };
+}
+
+function drawPianoRoll(canvasId, seq, color, dimColor, highlightSteps, compareIdx) {
+  const C = getColors();
+  const canvas = document.getElementById(canvasId);
+  const n = seq.length;
+  const w = n * PR_CELL + 40;
+  const h = NUM_PITCHES * PR_CELL + 24;
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = w * dpr;
+  canvas.height = h * dpr;
+  canvas.style.width = w + 'px';
+  canvas.style.height = h + 'px';
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+
+  ctx.fillStyle = C.surface;
+  ctx.fillRect(0, 0, w, h);
+
+  const ox = 40, oy = 0;
+
+  for (let p = 0; p < NUM_PITCHES; p++) {
+    const y = oy + (NUM_PITCHES - 1 - p) * PR_CELL;
+    ctx.fillStyle = p % 2 === 0 ? C.rowStripe : 'transparent';
+    ctx.fillRect(ox, y, n * PR_CELL, PR_CELL);
+
+    ctx.fillStyle = C.muted;
+    ctx.font = '10px system-ui, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(NOTE_NAMES[p], ox - 6, y + PR_CELL / 2);
+  }
+
+  for (let s = 0; s < n; s++) {
+    for (let p = 0; p < NUM_PITCHES; p++) {
+      const x = ox + s * PR_CELL;
+      const y = oy + (NUM_PITCHES - 1 - p) * PR_CELL;
+      ctx.strokeStyle = C.border;
+      ctx.lineWidth = 0.5;
+      ctx.strokeRect(x, y, PR_CELL, PR_CELL);
+    }
+  }
+
+  for (let s = 0; s < n; s++) {
+    const p = seq[s];
+    const x = ox + s * PR_CELL;
+    const y = oy + (NUM_PITCHES - 1 - p) * PR_CELL;
+    const isHighlighted = highlightSteps && highlightSteps.has(s);
+    const isCompare = compareIdx === s;
+    const r = 4;
+
+    ctx.fillStyle = (isHighlighted || isCompare) ? color : dimColor;
+    ctx.beginPath();
+    ctx.roundRect(x + 2, y + 2, PR_CELL - 4, PR_CELL - 4, r);
+    ctx.fill();
+
+    if (isHighlighted || isCompare) {
+      ctx.shadowColor = isCompare ? C.compareStroke : color;
+      ctx.shadowBlur = isCompare ? 14 : 10;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.roundRect(x + 2, y + 2, PR_CELL - 4, PR_CELL - 4, r);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+
+    if (isCompare) {
+      ctx.strokeStyle = C.compareStroke;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(x + 1, y + 1, PR_CELL - 2, PR_CELL - 2, r);
+      ctx.stroke();
+    }
+  }
+
+  ctx.fillStyle = C.muted;
+  ctx.font = '9px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  for (let s = 0; s < n; s++) {
+    ctx.fillText(s, ox + s * PR_CELL + PR_CELL / 2, h - 6);
+  }
+}
+
+function drawRolls() {
+  const C = getColors();
+  const s = stages[step];
+  const range = n => new Set(Array.from({ length: n }, (_, k) => k));
+  drawPianoRoll('canvasA', seqA, C.noteA, C.noteADim, range(s.nt), selected ? selected.t : s.nt - 1);
+  drawPianoRoll('canvasB', seqB, C.noteB, C.noteBDim, range(s.nr), selected ? selected.j : s.best ? s.best.j : -1);
+}
+
+function drawMatrix() {
+  const s = stages[step];
+  const T = X.length, M = Y.length;
+  const size = 30, left = 34, top = 8;
+  const bottom = top + T * size;
+  const ctx = setupCanvas(document.getElementById('matrixCanvas'), left + M * size + 8, bottom + 34);
+  geometry = { left, top, size, T, M };
+  const xc = j => left + (j + 0.5) * size;
+  const yc = t => bottom - (t + 0.5) * size;
+  const box = (t, j) => [left + j * size, bottom - (t + 1) * size, size, size];
+  const outline = (t, j, color, width) => {
+    const [x, y] = box(t, j);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.strokeRect(x + 2, y + 2, size - 4, size - 4);
+  };
+  const maxCost = Math.max(1, ...X.flatMap(x => Y.map(y => localCost(x, y))));
+  const ct = s.nt - 1, cj = s.nr - 1, c = params.win;
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (let t = 0; t < T; t++) {
+    for (let j = 0; j < M; j++) {
+      const [x, y] = box(t, j);
+      const cell = cells.get(key(t, j));
+      const computed = cell && cell.stage <= step;
+      ctx.fillStyle = computed ? cellColor(localCost(X[t], Y[j]), maxCost) : 'rgba(128,128,128,0.08)';
+      ctx.fillRect(x + 1, y + 1, size - 2, size - 2);
+      if (!computed) continue;
+      ctx.fillStyle = css(cell.stage === step ? '--text' : '--text-muted');
+      ctx.font = `${cell.stage === step ? 'bold ' : ''}9px system-ui, sans-serif`;
+      ctx.fillText(cell.D, x + size / 2, y + 10);
+      // normalized cost for the cells that are compared
+      if ((t === ct && j > cj - c && j <= cj) || (j === cj && t > ct - c && t <= ct)) {
+        ctx.fillStyle = css('--text-muted');
+        ctx.font = '8px system-ui, sans-serif';
+        ctx.fillText(normalized(t, j).toFixed(2).replace(/^0/, ''), x + size / 2, y + size - 8);
+      }
+    }
+  }
+
+  if (s.nt > 0) {                     // current row and column
+    ctx.strokeStyle = css('--accent');
+    ctx.lineWidth = 2;
+    const j0 = Math.max(0, cj - c + 1), t0 = Math.max(0, ct - c + 1);
+    ctx.strokeRect(left + j0 * size, bottom - (ct + 1) * size, (cj - j0 + 1) * size, size);
+    ctx.strokeRect(left + cj * size, bottom - (ct + 1) * size, size, (ct - t0 + 1) * size);
+  }
+
+  if (document.getElementById('showFull').checked) {
+    drawPath(ctx, full, xc, yc, css('--text'), 1.5, [4, 4]);
+  }
+
+  const points = s.path.map(p => [p.t, p.j]);
+  drawPath(ctx, points, xc, yc, css('--path'), 2);
+  points.forEach(([t, j]) => {
+    ctx.fillStyle = css('--path');
+    ctx.beginPath();
+    ctx.arc(xc(j), yc(t), 3, 0, 2 * Math.PI);
+    ctx.fill();
+  });
+  if (s.best) outline(s.best.t, s.best.j, '#ff9f43', 2.5);
+
+  if (selected) {
+    const { t, j } = selected;
+    const colors = ['--pred-diag', '--pred-vert', '--pred-horiz'].map(css);
+    [[t - 1, j - 1], [t - 1, j], [t, j - 1]].forEach(([a, b], k) => {
+      if (cells.has(key(a, b))) outline(a, b, colors[k], 2.5);
+    });
+    outline(t, j, css('--text'), 3);
+  }
+
+  ctx.font = '9px system-ui, sans-serif';
+  ctx.fillStyle = css('--text-muted');
+  for (let j = 0; j < M; j++) ctx.fillText(j, xc(j), bottom + 10);
+  ctx.textAlign = 'right';
+  for (let t = 0; t < T; t++) ctx.fillText(t, left - 6, yc(t));
+  ctx.textAlign = 'center';
+  ctx.fillStyle = css('--note-b');
+  ctx.fillText('Score →', left + M * size / 2, bottom + 24);
+  ctx.save();
+  ctx.translate(10, top + T * size / 2);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillStyle = css('--note-a');
+  ctx.fillText('Performance →', 0, 0);
+  ctx.restore();
+}
+
+function updateEquationPanel() {
+  const panel = document.getElementById('equationPanel');
+  if (!selected) { panel.style.display = 'none'; return; }
+  panel.style.display = 'block';
+  const { t, j } = selected;
+  const light = document.documentElement.getAttribute('data-theme') === 'light';
+  const colors = light
+    ? ['rgb(224,144,10)', 'rgb(74,138,42)', 'rgb(41,120,212)']
+    : ['rgb(255,190,118)', 'rgb(106,176,76)', 'rgb(116,185,255)'];
+  const color = (k, tex) => `\\style{color: ${colors[k]}}{${tex}}`;
+  const fmt = v => v === Infinity ? '\\infty' : String(v);
+  const d = localCost(X[t], Y[j]);
+  const D = cells.get(key(t, j)).D;
+  let tex;
+  if (t === 0 && j === 0) {
+    tex = `D[0,\\,0] &= \\mathrm{dist}(\\mathrm{${NOTE_NAMES[X[0]]}}, \\mathrm{${NOTE_NAMES[Y[0]]}}) = ${fmt(D)}`;
+  } else {
+    const get = (a, b) => cells.has(key(a, b)) ? cells.get(key(a, b)).D : Infinity;
+    const preds = [[t - 1, j - 1, 2], [t - 1, j, 1], [t, j - 1, 1]].map(([a, b, w]) => [a, b, w, get(a, b) + w * d]);
+    const min = Math.min(...preds.map(p => p[3]));
+    const symbols = preds.map(([a, b, w], k) => color(k, get(a, b) === Infinity ? '\\infty' : `D[${a},\\,${b}] + ${w} \\cdot ${d}`));
+    const values = preds.map(([, , , v], k) => color(k, v === min ? `\\underline{\\boldsymbol{${fmt(v)}}}` : fmt(v)));
+    tex = `D[${t},\\,${j}] &= \\min\\!\\begin{bmatrix}${symbols.join('\\\\')}\\end{bmatrix}` +
+          `, \\quad \\mathrm{dist}(\\mathrm{${NOTE_NAMES[X[t]]}}, \\mathrm{${NOTE_NAMES[Y[j]]}}) = ${d} \\\\[10pt]` +
+          ` &= \\min\\!\\begin{bmatrix}${values.join('\\\\')}\\end{bmatrix} = ${fmt(D)} \\\\[10pt]` +
+          ` \\frac{D[${t},\\,${j}]}{t + j + 1} &= \\frac{${D}}{${t + j + 1}} = ${(D / (t + j + 1)).toFixed(2)}`;
+  }
+  const content = document.getElementById('equationContent');
+  content.innerHTML = `\\[\\begin{aligned}${tex}\\end{aligned}\\]`;
+  if (window.MathJax && MathJax.typesetPromise) MathJax.typesetPromise([content]).catch(console.error);
+}
+
+function render() {
+  const s = stages[step];
+  document.getElementById('stageTitle').textContent = s.title;
+  document.getElementById('stageText').textContent = s.nt
+    ? `${s.text} (Runs in a row: performance ${s.runPerf}, score ${s.runScore}.)`
+    : s.text;
+  document.getElementById('status').textContent = `Step ${step + 1} of ${stages.length}`;
+  drawRolls();
+  drawMatrix();
+  updateEquationPanel();
+}
+
+// ── Controls ───────────────────────────────────────────────────────────────
+function goTo(k) {
+  step = Math.max(0, Math.min(stages.length - 1, k));
+  selected = null;
+  render();
+}
+
+function pause() {
+  playing = false;
+  clearTimeout(timer);
+  document.getElementById('btnPlay').innerHTML = '&#9654; Play';
+}
+
+function play() {
+  if (step === stages.length - 1) goTo(0);
+  playing = true;
+  document.getElementById('btnPlay').innerHTML = '&#9646;&#9646; Pause';
+  const tick = () => {
+    timer = setTimeout(() => {
+      goTo(step + 1);
+      if (step === stages.length - 1) pause(); else tick();
+    }, 1200 / parseInt(document.getElementById('speedSlider').value));
+  };
+  tick();
+}
+
+function reset() {
+  pause();
+  compute();
+  goTo(0);
+}
+
+document.getElementById('btnPlay').addEventListener('click', () => playing ? pause() : play());
+document.getElementById('btnStepFwd').addEventListener('click', () => { pause(); goTo(step + 1); });
+document.getElementById('btnStepBack').addEventListener('click', () => { pause(); goTo(step - 1); });
+document.getElementById('btnReset').addEventListener('click', reset);
+document.getElementById('btnSkip').addEventListener('click', () => { pause(); goTo(stages.length - 1); });
+document.getElementById('speedSlider').addEventListener('input', e => {
+  document.getElementById('speedLabel').textContent = e.target.value + '×';
+});
+['winInput', 'runInput'].forEach(id => document.getElementById(id).addEventListener('change', reset));
+document.getElementById('showFull').addEventListener('change', render);
+document.getElementById('costFnSelect').addEventListener('change', reset);
+
+function loadPerformance() {
+  const pattern = PERF_PRESETS[document.getElementById('perfPreset').value];
+  const T = parseInt(document.getElementById('tInput').value) || pattern.length;
+  seqA = pattern.slice(0, Math.max(1, T));
+  currentT = seqA.length;
+  document.getElementById('tInput').value = currentT;
+  reset();
+}
+document.getElementById('tInput').addEventListener('change', loadPerformance);
+document.getElementById('perfPreset').addEventListener('change', () => {
+  document.getElementById('tInput').value = '';
+  loadPerformance();
+});
+
+[['canvasA', () => seqA], ['canvasB', () => seqB]].forEach(([id, sequence]) => {
+  document.getElementById(id).addEventListener('click', e => {
+    const box = e.target.getBoundingClientRect();
+    const scale = parseFloat(e.target.style.width) / box.width;
+    const n = Math.floor(((e.clientX - box.left) * scale - 40) / PR_CELL);
+    const pitch = NUM_PITCHES - 1 - Math.floor((e.clientY - box.top) * scale / PR_CELL);
+    if (n >= 0 && n < sequence().length && pitch >= 0 && pitch < NUM_PITCHES) {
+      sequence()[n] = pitch;
+      reset();
+    }
+  });
+});
+
+document.getElementById('matrixCanvas').addEventListener('click', e => {
+  const box = e.target.getBoundingClientRect();
+  const { left, top, size, T, M } = geometry;
+  const scale = parseFloat(e.target.style.width) / box.width;
+  const j = Math.floor(((e.clientX - box.left) * scale - left) / size);
+  const t = T - 1 - Math.floor(((e.clientY - box.top) * scale - top) / size);
+  const cell = cells.get(key(t, j));
+  const known = cell && cell.stage <= step;
+  selected = known && !(selected && selected.t === t && selected.j === j) ? { t, j } : null;
+  pause();
+  render();
+});
+document.getElementById('closeEquation').addEventListener('click', () => { selected = null; render(); });
+
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space') { e.preventDefault(); if (playing) pause(); else play(); }
+  if (e.code === 'ArrowRight') { e.preventDefault(); pause(); goTo(step + 1); }
+  if (e.code === 'ArrowLeft') { e.preventDefault(); pause(); goTo(step - 1); }
+  if (e.code === 'KeyR') reset();
+});
+
+function updateThemeToggle() {
+  const light = document.documentElement.getAttribute('data-theme') === 'light';
+  document.getElementById('themeToggle').textContent = light ? '☾ Dark' : '☀ Light';
+}
+
+document.getElementById('themeToggle').addEventListener('click', () => {
+  const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', next);
+  localStorage.setItem('theme', next);
+  updateThemeToggle();
+  render();
+});
+
+updateThemeToggle();
+reset();
+</script>
+
+<script>
+  // Embedded in the book: follow its light/dark switch and report our height so the iframe fits.
+  if (window.parent !== window) {
+    try {
+      new MutationObserver(() => {
+        const t = window.parent.document.documentElement.dataset.theme;
+        if ((t === 'light' || t === 'dark') && t !== document.documentElement.getAttribute('data-theme')) {
+          document.getElementById('themeToggle').click();
+        }
+      }).observe(window.parent.document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    } catch (e) {}
+    const sendHeight = () => window.parent.postMessage(
+      { type: 'demo-height', height: document.documentElement.scrollHeight }, '*');
+    new ResizeObserver(sendHeight).observe(document.body);
+    window.addEventListener('load', sendHeight);
+  }
+</script>
+</body>
+</html>
