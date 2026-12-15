@@ -2,7 +2,7 @@
 
 This is the companion repository for the tutorial titled "A Gentle Introduction to Music Alignment: Representations, Algorithms and Tools" held at the [2nd Latin American Music Information Retrieval Workshop (LAMIR 2026)](https://lamir-workshop.github.io/) in Belo Horizonte, Brazil, presented by Carlos Cancino-Chacón.
 
-This tutorial builds on the materials of the workshop held at the Music Encoding Conference 2026 (MEC 2026) by Carlos Cancino-Chacón, Jiyun Park, Silvan Peter, Yigitcan Özer and Suhit Chiruthapudi (see the [MEC 2026 repository](https://github.com/pymatchmaker/mec2026_alignment_workshop)), and on work by Alexander Neuhauser, and by materials from the Music Informatics course at JKU, taught by Carlos Cancino-Chacón.
+This tutorial builds on the materials of the workshop held at the Music Encoding Conference 2026 (MEC 2026) by Carlos Cancino-Chacón, Jiyun Park, Silvan Peter, Yigitcan Özer and Suhit Chiruthapudi (see the [MEC 2026 repository](https://github.com/pymatchmaker/mec2026_alignment_workshop)), and on work by Alexander Neuhauser, and by materials from the [Music Informatics course at JKU](https://www.jku.at/en/institut-fuer-computational-perception/lehre/alle-lehrveranstaltungen/special-topics-musical-informatics), taught by Carlos Cancino-Chacón.
 
 **Tutorial website:** <https://carloscancino-chacon.github.io/lamir2026_alignment_tutorial/>
 
