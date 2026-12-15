@@ -1,7 +1,7 @@
 #!/usr/bin/python
 # -*- coding: utf-8 -*-
 """
-Utilities for the `alignment_metrics` notebook: computing, plotting and evaluating
+Utilities for the `evaluation` notebook: computing, plotting and evaluating
 alignments at the note level (F-score) and at the time level (beat error).
 
 From `alignment_2/metrics_utils.py` of the Musical Informatics course (WS2026),
@@ -69,6 +69,8 @@ ONLINE_COLORS = {
     "OLTW (Arzt)": "tab:blue",
     "OLTW (Dixon)": "tab:green",
     "Outer-product HMM": "tab:purple",
+    "Smooth": "tab:green",
+    "Jerky": "tab:red",
 }
 
 # Tracking threshold of the benchmark for MIDI (musical beats); 1.0 for audio
@@ -1109,11 +1111,36 @@ def speed_profile(
     return times, position, np.abs(np.gradient(position, 1.0 / fs))
 
 
+def smooth_and_jerky_paths(duration: float = 20.0, seed: int = 0) -> Dict[str, np.ndarray]:
+    """
+    Toy alignment paths with the same trajectory, one smooth and one jerky.
+
+    Parameters
+    ----------
+    duration : float
+        Duration (s).
+    seed : int
+        Seed of the random jumps.
+
+    Returns
+    -------
+    paths : Dict[str, np.ndarray]
+        Alignment path (2, T): time (s) and position (beats) of each follower.
+    """
+    rng = np.random.default_rng(seed)
+    smooth_times = np.arange(0, duration, 0.02)
+    jerky_times = np.arange(0, duration, 1.0)
+    return {
+        "Smooth": np.vstack([smooth_times, 2 * smooth_times]),
+        "Jerky": np.vstack([jerky_times, 2 * jerky_times + rng.normal(0, 0.8, len(jerky_times))]),
+    }
+
+
 def smoothness_figure(
     paths: Dict[str, np.ndarray], gt_perf_sec: np.ndarray, fs: float = 50.0
 ) -> Figure:
     """
-    Position, speed and spectral arc length.
+    Position and speed of the reported position, and its SPARC.
 
     Parameters
     ----------
@@ -1129,26 +1156,19 @@ def smoothness_figure(
     fig : Figure
         Figure.
     """
-    fig = Figure(figsize=(14, 3 * len(paths)))
-    axes = fig.subplots(len(paths), 3, gridspec_kw={"width_ratios": [1.3, 1.3, 1]}, squeeze=False)
+    fig = Figure(figsize=(12, 2.6 * len(paths)))
+    axes = fig.subplots(len(paths), 2, sharey="col", squeeze=False)
     for row, (name, path) in enumerate(paths.items()):
         times, position, speed = speed_profile(path, gt_perf_sec, fs)
-        n_fft = int(2 ** (np.ceil(np.log2(len(speed))) + 4))
-        spectrum = np.abs(np.fft.rfft(speed, n=n_fft))
-        spectrum /= spectrum.max()
-        freqs = np.fft.rfftfreq(n_fft, d=1.0 / fs)
-        mask = freqs <= 10
-        axes[row, 0].plot(times, position, color=ONLINE_COLORS[name])
+        color = ONLINE_COLORS[name]
+        axes[row, 0].plot(times, position, color=color)
         axes[row, 0].set_ylabel(f"{name}\nposition (beats)")
-        axes[row, 1].plot(times, speed, color=ONLINE_COLORS[name])
+        axes[row, 1].plot(times, speed, color=color)
         axes[row, 1].set_ylabel("speed (beats/s)")
-        axes[row, 2].plot(freqs[mask], spectrum[mask], color=ONLINE_COLORS[name])
-        axes[row, 2].set_ylabel("normalized spectrum")
-        axes[row, 2].set_title(f"SPARC = {spectral_arc_length(speed, fs):.2f}")
+        axes[row, 1].set_title(f"SPARC = {spectral_arc_length(speed, fs):.2f}")
     for ax in axes[-1]:
-        ax.set_xlabel("Performance time (s)" if ax is not axes[-1, 2] else "Frequency (Hz)")
+        ax.set_xlabel("Performance time (s)")
     axes[0, 0].set_title("Position")
-    axes[0, 1].set_title("Speed")
     fig.tight_layout()
     return fig
 

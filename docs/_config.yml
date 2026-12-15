@@ -3,6 +3,7 @@
 
 title: A Gentle Introduction to Music Alignment
 author: Carlos Cancino-Chacón
+copyright: "2026"  # otherwise Jupyter Book shows its own default year
 
 # The book contains no executable content (the interactive demos are static HTML pages)
 execute:

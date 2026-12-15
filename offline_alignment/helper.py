@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """
 Helpers for the offline alignment notebook.
 
@@ -574,6 +575,91 @@ def plot_tempo_curves(
     ax.set_xlabel("Score time (beats)")
     ax.set_ylabel("Tempo (bpm)")
     ax.grid(axis="x")
+    ax.legend(frameon=False)
+    return fig
+
+
+def align_to_reference(
+    reference: np.ndarray,
+    others: List[np.ndarray],
+    names: List[str],
+    Fs: int,
+    feature_rate: int,
+    step_weights: np.ndarray,
+    threshold_rec: int,
+) -> List[np.ndarray]:
+    """
+    Align several recordings to a reference and play each one warped.
+
+    Parameters
+    ----------
+    reference : np.ndarray
+        Recording that stays as it is.
+    others : List[np.ndarray]
+        Recordings to warp.
+    names : List[str]
+        Labels of the recordings in `others`.
+    Fs : int
+        Sampling rate.
+    feature_rate : int
+        Frames per second.
+    step_weights : np.ndarray
+        DTW step weights.
+    threshold_rec : int
+        MrMsDTW recursion threshold.
+
+    Returns
+    -------
+    paths : List[np.ndarray]
+        Warping path (in frames) of each recording, with the recording in the first
+        row and the reference in the second.
+    """
+    paths = []
+    for name, audio in zip(names, others):
+        stereo, wp = synchronize_and_sonify(
+            audio, reference, Fs, feature_rate, step_weights, threshold_rec
+        )
+        print(f"Reference (left) + TSM-warped {name} (right)", flush=True)
+        ipd.display(ipd.Audio(stereo.T, rate=Fs, normalize=True))
+        paths.append(wp)
+    return paths
+
+
+def plot_relative_tempo(
+    paths: List[np.ndarray],
+    names: List[str],
+    feature_rate: int,
+    window: float = 10.0,
+) -> Figure:
+    """
+    Tempo of recordings relative to a reference.
+
+    Parameters
+    ----------
+    paths : List[np.ndarray]
+        Warping paths in frames (recording in the first row, reference in the second).
+    names : List[str]
+        Labels of the recordings.
+    feature_rate : int
+        Frames per second.
+    window : float
+        Seconds of the reference between tempo estimates.
+
+    Returns
+    -------
+    fig : Figure
+        Figure. A value of 2 means that the recording is twice as fast as the reference.
+    """
+    fig = Figure(figsize=(12, 4))
+    ax = fig.subplots()
+    for name, wp in zip(names, paths):
+        t_other, t_ref = wp / feature_rate
+        grid = np.arange(t_ref[0], t_ref[-1], window)
+        ratio = np.diff(grid) / np.diff(np.interp(grid, t_ref, t_other))
+        ax.plot(grid[:-1] + window / 2, ratio, label=name, marker="o", alpha=0.8)
+    ax.axhline(1, color="gray", linestyle="--", label="Reference")
+    ax.set_xlabel("Time in the reference (s)")
+    ax.set_ylabel("Tempo relative to the reference")
     ax.legend(frameon=False)
     return fig
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 """
 Pre-compute waveform peak data and beat alignment data, writing:
   waveform_peaks.js   — window.WAVEFORM_PEAKS

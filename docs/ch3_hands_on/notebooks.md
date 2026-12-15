@@ -1,3 +1,14 @@
 # Notebooks
 
-The hands-on notebooks for this tutorial are being prepared and will be linked here.
+The hands-on notebooks run in Google Colab, so no local installation is needed. Each notebook installs what it needs. The source is in the [GitHub repository](https://github.com/CarlosCancino-Chacon/lamir2026_alignment_tutorial).
+
+| Session | Colab | Source |
+| --- | --- | --- |
+| Offline alignment (symbolic and audio) | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/CarlosCancino-Chacon/lamir2026_alignment_tutorial/blob/main/offline_alignment/offline_alignment.ipynb) | [offline_alignment.ipynb](https://github.com/CarlosCancino-Chacon/lamir2026_alignment_tutorial/blob/main/offline_alignment/offline_alignment.ipynb) |
+| Dynamic Time Warping tutorial | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/CarlosCancino-Chacon/lamir2026_alignment_tutorial/blob/main/offline_alignment/dtw_tutorial.ipynb) | [dtw_tutorial.ipynb](https://github.com/CarlosCancino-Chacon/lamir2026_alignment_tutorial/blob/main/offline_alignment/dtw_tutorial.ipynb) |
+| Real-time alignment (audio and MIDI) | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/CarlosCancino-Chacon/lamir2026_alignment_tutorial/blob/main/online_alignment/real_time_alignment.ipynb) | [real_time_alignment.ipynb](https://github.com/CarlosCancino-Chacon/lamir2026_alignment_tutorial/blob/main/online_alignment/real_time_alignment.ipynb) |
+| Evaluating alignments | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/CarlosCancino-Chacon/lamir2026_alignment_tutorial/blob/main/offline_alignment/evaluation.ipynb) | [evaluation.ipynb](https://github.com/CarlosCancino-Chacon/lamir2026_alignment_tutorial/blob/main/offline_alignment/evaluation.ipynb) |
+| Hackathon: submit to the Matchmaker Benchmark (audio) | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/CarlosCancino-Chacon/lamir2026_alignment_tutorial/blob/main/hackathon/submission_audio.ipynb) | [submission_audio.ipynb](https://github.com/CarlosCancino-Chacon/lamir2026_alignment_tutorial/blob/main/hackathon/submission_audio.ipynb) |
+| Hackathon: submit to the Matchmaker Benchmark (MIDI) | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/CarlosCancino-Chacon/lamir2026_alignment_tutorial/blob/main/hackathon/submission_midi.ipynb) | [submission_midi.ipynb](https://github.com/CarlosCancino-Chacon/lamir2026_alignment_tutorial/blob/main/hackathon/submission_midi.ipynb) |
+
+The two hackathon notebooks (audio and MIDI) are used to submit a score follower to the [Matchmaker Benchmark](https://github.com/pymatchmaker/matchmaker_benchmark). Its [leaderboard](https://pymatchmaker.github.io/matchmaker_benchmark/) shows the submissions.

@@ -1,6 +1,0 @@
-# Offline audio-to-audio alignment notebook
-synctoolbox>=1.4.2
-libtsm
-libsoni
-yt-dlp
-jupyterlab

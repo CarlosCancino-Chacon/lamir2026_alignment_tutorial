@@ -12,6 +12,4 @@ As a prerequisite, basic experience with Python notebooks is required. The hands
 
 The online alignment part uses [Matchmaker](https://github.com/pymatchmaker/matchmaker), a Python library for real-time music alignment, and the [Matchmaker Benchmark](https://github.com/pymatchmaker/matchmaker_benchmark), an open leaderboard for real-time score following. The benchmark data is available in [matchmaker-benchmark-data](https://github.com/pymatchmaker/matchmaker-benchmark-data).
 
-```{note}
-The hands-on notebooks are still being prepared and will be linked here.
-```
+The notebooks are listed on the [Notebooks](../ch3_hands_on/notebooks.md) page.

@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """Helpers for the benchmark submission notebook.
 
 Author: Carlos Cancino-Chacón

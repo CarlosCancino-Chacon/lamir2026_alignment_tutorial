@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """
 Helpers for the DTW tutorial: which cells do FastDTW and MrMsDTW compute?
 

@@ -1,7 +1,7 @@
 #!/usr/bin/python
 # -*- coding: utf-8 -*-
 """
-Helper functions for the `alignment_metrics` notebook.
+Helper functions for the `evaluation` notebook.
 
 Extracted from `alignment_1/alignment.py` and `alignment_1/helper.py` of the Musical
 Informatics course (WS2026), Copyright (c) 2025 Carlos Cancino-Chacón,
